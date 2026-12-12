@@ -21,7 +21,7 @@
     }
 
     const { error } = await sb.from('cash_transfers').insert({
-      date: dateVal, direction, amount, note: note || null
+      date: dateVal, direction, amount, note: note || null, ...acctActor()
     });
 
     if (error){ showMsg(msgEl, 'Could not save: ' + error.message, 'err'); return; }
