@@ -29,7 +29,8 @@
     const { data: existingRows } = await sb.from('ledger').select('id').eq('invoiceNumber', ledgerEntry.invoiceNumber).limit(1);
     const isUpdate = existingRows && existingRows.length > 0;
 
-    const { error } = await sb.from('ledger').upsert(ledgerEntry, { onConflict: 'invoiceNumber' });
+    // Stamp the creator only on a brand-new invoice; re-saving must not overwrite who first created it.
+    const { error } = await sb.from('ledger').upsert(isUpdate ? ledgerEntry : { ...ledgerEntry, ...acctActor() }, { onConflict: 'invoiceNumber' });
     if (error){ invAlertModal(`Could not save to ledger: ${error.message}`, 'error'); return; }
 
     invAlertModal(isUpdate
