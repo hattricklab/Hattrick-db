@@ -1,17 +1,11 @@
 // ---------- Expenses ----------
-  const EXP_FIXED_CATEGORIES = ['Rent','Electricity (EB Bill)','Salary','Recharge','Water Can',
-    'Interest on EMI','SRM Settlement','Home Collection Charge','Supplies','Maintenance','Misc','Other'];
-
   async function expRefreshEmployeeCategoryOptions(){
-    const select = document.getElementById('expCategory');
-    const { data } = await sb.from('expenses').select('category').limit(5000);
-    const usedCategories = Array.from(new Set((data || []).map(r => (r.category || '').trim()).filter(Boolean)));
-    const customCategories = usedCategories.filter(c => !EXP_FIXED_CATEGORIES.includes(c)).sort();
-    const allCategories = [...EXP_FIXED_CATEGORIES, ...customCategories];
-    const previousValue = select.value;
-    select.innerHTML = allCategories.map(c => `<option value="${escapeHtml(c)}">${escapeHtml(c)}</option>`).join('');
-    if (allCategories.includes(previousValue)) select.value = previousValue;
+    await catPopulateSelect(document.getElementById('expCategory'), 'expense', { withNew: true });
   }
+
+  document.getElementById('expCategory').addEventListener('change', (e) => {
+    document.getElementById('expNewCategoryWrap').style.display = e.target.value === '__new__' ? 'block' : 'none';
+  });
 
   async function expLoad(){
     await expRefreshEmployeeCategoryOptions();
@@ -46,7 +40,8 @@
 
   document.getElementById('expAddBtn').addEventListener('click', async () => {
     const date = document.getElementById('expDate').value || acctToday();
-    const category = document.getElementById('expCategory').value;
+    const categorySelect = document.getElementById('expCategory').value;
+    let category = categorySelect === '__new__' ? document.getElementById('expNewCategory').value.trim() : categorySelect;
     const description = document.getElementById('expDescription').value.trim();
     const amount = parseFloat(document.getElementById('expAmount').value);
     const source = document.getElementById('expSource').value;
@@ -55,9 +50,19 @@
       showMsg(document.getElementById('expMsg'), 'Enter a valid amount.', 'err');
       return;
     }
+    if (categorySelect === '__new__' && !category){
+      showMsg(document.getElementById('expMsg'), 'Enter a name for the new category.', 'err');
+      return;
+    }
     if (category === 'Other' && !description){
       showMsg(document.getElementById('expMsg'), 'Description is required when category is "Other".', 'err');
       return;
+    }
+
+    if (categorySelect === '__new__'){
+      const added = await catAdd('expense', category);
+      if (added.error){ showMsg(document.getElementById('expMsg'), 'Could not save category: ' + added.error.message, 'err'); return; }
+      category = added.name;
     }
 
     const { error } = await sb.from('expenses').insert({ date, category, description, amount, source, added_by: currentAdmin ? 'admin' : 'employee', ...acctActor() });
@@ -69,6 +74,9 @@
     showMsg(document.getElementById('expMsg'), 'Expense added.', 'ok');
     document.getElementById('expDescription').value = '';
     document.getElementById('expAmount').value = '';
+    document.getElementById('expNewCategory').value = '';
+    document.getElementById('expNewCategoryWrap').style.display = 'none';
+    await catPopulateSelect(document.getElementById('expCategory'), 'expense', { withNew: true, selected: category });
     await expLoad();
     await acctLoadBalances();
   });
