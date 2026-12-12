@@ -38,7 +38,7 @@
       testsCount: 0,
       type: 'AMOUNT_IN'
     };
-    const { error } = await sb.from('ledger').insert(record);
+    const { error } = await sb.from('ledger').insert({ ...record, ...acctActor() });
     if (error){ showMsg(msgEl, 'Could not save: ' + error.message, 'err'); return; }
 
     closeModal('addAmountModal');
