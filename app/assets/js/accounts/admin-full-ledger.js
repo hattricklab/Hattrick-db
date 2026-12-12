@@ -205,16 +205,31 @@
         </td>
       </tr>`;
 
+      // "total" in the ledger is the FINAL amount (already after discount, incl. other charges).
+      // For invoices we show the full story: Original -> Discount -> Other charges -> Final total.
+      const isInvoiceRow = r.type === 'INVOICE';
+      const finalTotal = parseFloat(r.total) || 0;
+      const discountAmt = parseFloat(r.discount) || 0;
+      const chargesAmt = parseFloat(r.otherCharges) || 0;
+      const originalAmt = finalTotal + discountAmt - chargesAmt;
+      const detailItems = isInvoiceRow ? `
+            <div class="ledger-detail-item"><div class="dlabel">Patient ID</div><div class="dvalue">${escapeHtml(r.patientId || '—')}</div></div>
+            <div class="ledger-detail-item"><div class="dlabel">Original (before discount)</div><div class="dvalue">${acctFmt(originalAmt)}</div></div>
+            <div class="ledger-detail-item"><div class="dlabel">Discount</div><div class="dvalue" style="color:var(--red);">− ${acctFmt(discountAmt)}</div></div>
+            ${chargesAmt ? `<div class="ledger-detail-item"><div class="dlabel">Other charges</div><div class="dvalue">+ ${acctFmt(chargesAmt)}</div></div>` : ''}
+            <div class="ledger-detail-item"><div class="dlabel">Final total (to pay)</div><div class="dvalue">${acctFmt(finalTotal)}</div></div>
+            <div class="ledger-detail-item"><div class="dlabel">Credit</div><div class="dvalue" style="color:var(--moss);">${acctFmt(m.credit)}</div></div>
+            <div class="ledger-detail-item"><div class="dlabel">Debit</div><div class="dvalue" style="color:var(--red);">${acctFmt(m.debit)}</div></div>`
+      : `
+            <div class="ledger-detail-item"><div class="dlabel">Patient ID</div><div class="dvalue">${escapeHtml(r.patientId || '—')}</div></div>
+            <div class="ledger-detail-item"><div class="dlabel">Expense</div><div class="dvalue">${acctFmt(m.expenseAmt)}</div></div>
+            <div class="ledger-detail-item"><div class="dlabel">Credit</div><div class="dvalue" style="color:var(--moss);">${acctFmt(m.credit)}</div></div>
+            <div class="ledger-detail-item"><div class="dlabel">Debit</div><div class="dvalue" style="color:var(--red);">${acctFmt(m.debit)}</div></div>`;
+
       const detailRow = `
       <tr class="ledger-detail-row" id="${rowId}" style="display:none;">
         <td colspan="11">
-          <div class="ledger-detail-grid">
-            <div class="ledger-detail-item"><div class="dlabel">Patient ID</div><div class="dvalue">${escapeHtml(r.patientId || '—')}</div></div>
-            <div class="ledger-detail-item"><div class="dlabel">Total</div><div class="dvalue">${acctFmt(r.total)}</div></div>
-            <div class="ledger-detail-item"><div class="dlabel">Discount</div><div class="dvalue">${acctFmt(r.discount)}</div></div>
-            <div class="ledger-detail-item"><div class="dlabel">Expense</div><div class="dvalue">${acctFmt(m.expenseAmt)}</div></div>
-            <div class="ledger-detail-item"><div class="dlabel">Credit</div><div class="dvalue" style="color:var(--moss);">${acctFmt(m.credit)}</div></div>
-            <div class="ledger-detail-item"><div class="dlabel">Debit</div><div class="dvalue" style="color:var(--red);">${acctFmt(m.debit)}</div></div>
+          <div class="ledger-detail-grid">${detailItems}
           </div>
         </td>
       </tr>`;
@@ -235,8 +250,8 @@
       <tr class="total-row" id="ledgerFullTotalsRow" style="display:none;">
         <td colspan="11">
           <div class="ledger-detail-grid">
-            <div class="ledger-detail-item"><div class="dlabel">Total</div><div class="dvalue">${acctFmt(sums.total)}</div></div>
-            <div class="ledger-detail-item"><div class="dlabel">Discount</div><div class="dvalue">${acctFmt(sums.discount)}</div></div>
+            <div class="ledger-detail-item"><div class="dlabel">Final total (after discount)</div><div class="dvalue">${acctFmt(sums.total)}</div></div>
+            <div class="ledger-detail-item"><div class="dlabel">Discount given</div><div class="dvalue">${acctFmt(sums.discount)}</div></div>
             <div class="ledger-detail-item"><div class="dlabel">Expense</div><div class="dvalue">${acctFmt(sums.expense)}</div></div>
             <div class="ledger-detail-item"><div class="dlabel">Credit</div><div class="dvalue" style="color:var(--moss);">${acctFmt(sums.credit)}</div></div>
             <div class="ledger-detail-item"><div class="dlabel">Debit</div><div class="dvalue" style="color:var(--red);">${acctFmt(sums.debit)}</div></div>
