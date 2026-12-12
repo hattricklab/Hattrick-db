@@ -102,7 +102,7 @@
       }).eq('id', editingExpenseId));
     } else {
       ({ error } = await sb.from('expenses').insert({
-        date: dateVal, category, description, amount, source: mode, added_by: 'admin'
+        date: dateVal, category, description, amount, source: mode, added_by: currentAdmin ? 'admin' : 'employee', ...acctActor()
       }));
     }
     if (error){ showMsg(msgEl, 'Could not save: ' + error.message, 'err'); return; }
