@@ -927,7 +927,11 @@
               <option>Recharge</option><option>Water Can</option><option>Interest on EMI</option>
               <option>SRM Settlement</option><option>Home Collection Charge</option>
               <option>Supplies</option><option>Maintenance</option><option>Misc</option><option>Other</option>
+              <option value="__new__">+ New category…</option>
             </select>
+          </div>
+          <div class="field" id="expNewCategoryWrap" style="display:none; max-width:200px;"><label>New category name</label>
+            <input id="expNewCategory" type="text" placeholder="e.g. Annual AMC" />
           </div>
           <div class="field"><label>Description</label><input id="expDescription" type="text" placeholder="e.g. Reagent stock" /></div>
           <div class="field" style="max-width:150px;"><label>Amount (₹)</label><input id="expAmount" type="number" placeholder="0.00" /></div>
@@ -1188,7 +1192,18 @@
     <div class="msg" id="addAmountMsg"></div>
     <div class="field"><label>Date</label><input id="addAmountDate" type="date" /></div>
     <div class="field"><label>Amount received (₹)</label><input id="addAmountValue" type="number" placeholder="0.00" /></div>
-    <div class="field"><label>Reason</label><input id="addAmountReason" type="text" value="Manual Cash Input" /></div>
+    <div class="field"><label>Category</label>
+      <select class="field-select" id="addAmountCategory">
+        <option>Manual Cash Input</option><option>Owner Investment</option><option>Loan Received</option>
+        <option>Refund Received</option><option>Other</option>
+        <option value="__new__">+ New category…</option>
+      </select>
+    </div>
+    <div class="field" id="addAmountNewCategoryWrap" style="display:none;">
+      <label>New category name</label>
+      <input id="addAmountNewCategory" type="text" placeholder="e.g. Partner Deposit" />
+    </div>
+    <div class="field"><label>Details (optional)</label><input id="addAmountReason" type="text" placeholder="e.g. From Mr. Kumar" /></div>
     <div class="field"><label>Payment mode</label>
       <div class="mode-pills" id="addAmountModePills">
         <button type="button" class="mode-pill selected" data-mode="Cash">Cash</button>
@@ -1383,6 +1398,7 @@
 
 <script src="assets/js/core/supabase-client.js"></script>
 <script src="assets/js/core/current-user.js"></script>
+<script src="assets/js/accounts/categories.js"></script>
 <script src="assets/js/core/logo.js"></script>
 <script src="assets/js/core/datetime.js"></script>
 <script src="assets/js/core/screens.js"></script>
