@@ -1,4 +1,4 @@
-  // ---------- Pending payments (net of any clearances already recorded) ----------
+// ---------- Pending payments (net of any clearances already recorded) ----------
   async function acctLoadPending(){
     const { data, error } = await sb
       .from('ledger')
@@ -73,7 +73,8 @@
             patientId: tr.dataset.patientId || null,
             amount: parseFloat(amount.toFixed(2)),
             paymentMode: mode,
-            clearedDate: acctToday()
+            clearedDate: acctToday(),
+            ...acctActor()
           });
 
           if (error){
@@ -109,4 +110,3 @@
         <td class="cust-meta">${formatDMY(c.clearedDate)}</td>
       </tr>`).join('');
   }
-
