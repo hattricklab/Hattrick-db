@@ -44,7 +44,7 @@
       customer: r.customerName, patientId: r.patientId || '', mode: r.customerPaymentMode,
       total: r.invoiceTotal, discount: r.discount, otherCharges: r.otherCharges, paid: r.customerPaidAmount,
       b2bName: r.b2bName, b2bPaid: r.paidAmountToB2B, timestamp: r.timestamp, _ledgerId: r.id,
-      byName: r.created_by_name || '', byType: r.created_by_type || '',
+      byName: r.created_by_name || '', byType: r.created_by_type || '', category: r.category || '',
       clearedAmt: (r.type || 'INVOICE') === 'INVOICE' ? acctClearedTotalFor(r.invoiceNumber) : 0
     }));
     const expEntries = (expRows || []).map(r => ({
@@ -115,7 +115,7 @@
 
     const filtered = ledgerAllRows.filter(r => {
       if (search){
-        const hay = `${r.invoiceNumber || ''} ${r.customer || ''} ${r.b2bName || ''} ${r.byName || ''}`.toLowerCase();
+        const hay = `${r.invoiceNumber || ''} ${r.customer || ''} ${r.b2bName || ''} ${r.byName || ''} ${r.category || ''}`.toLowerCase();
         if (!hay.includes(search)) return false;
       }
       if (patientId && !(r.patientId || '').toLowerCase().includes(patientId)) return false;
@@ -190,7 +190,7 @@
         <td class="cust-meta" style="color:${typeColor};">${r.type}</td>
         <td class="cust-meta">${formatDMY(r.date)}</td>
         <td class="cust-meta">${escapeHtml(r.invoiceNumber)}</td>
-        <td>${escapeHtml(r.customer)}</td>
+        <td>${r.category && r.category !== r.customer ? '<span class="cust-meta" style="margin-right:6px;">' + escapeHtml(r.category) + (r.customer ? ' ·' : '') + '</span>' : ''}${escapeHtml(r.customer)}</td>
         <td class="cust-meta">${escapeHtml(r.mode)}</td>
         <td class="cust-meta">${r.byName ? escapeHtml(r.byName) + (r.byType ? ' <span style="opacity:.6;">(' + escapeHtml(r.byType) + ')</span>' : '') : '—'}</td>
         <td class="cust-meta">${acctFmt(r.paid)}</td>
