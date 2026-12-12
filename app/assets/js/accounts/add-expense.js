@@ -1,26 +1,9 @@
 // ---------- Add / Edit Expense (shared modal) ----------
   let editingExpenseId = null;
 
-  const FIXED_EXPENSE_CATEGORIES = ['Rent','Electricity (EB Bill)','Salary','Recharge','Water Can',
-    'Interest on EMI','SRM Settlement','Home Collection Charge','Supplies','Maintenance','Misc','Other'];
-
-  function expSelectModePill(mode){
-    const pills = document.querySelectorAll('#addExpenseModePills .mode-pill');
-    pills.forEach(p => p.classList.toggle('selected', p.dataset.mode === mode));
-  }
-
-  // Pulls every category that's actually been used before (including custom
-  // ones typed via "+ New category…") and rebuilds the dropdown so they
-  // never have to be re-typed — they just show up as normal options.
+  // Categories come from the shared `categories` table (accounts/categories.js).
   async function expRefreshCategoryOptions(){
-    const select = document.getElementById('addExpenseCategory');
-    const { data } = await sb.from('expenses').select('category').limit(5000);
-    const usedCategories = Array.from(new Set((data || []).map(r => (r.category || '').trim()).filter(Boolean)));
-    const customCategories = usedCategories.filter(c => !FIXED_EXPENSE_CATEGORIES.includes(c)).sort();
-
-    const allCategories = [...FIXED_EXPENSE_CATEGORIES, ...customCategories];
-    select.innerHTML = allCategories.map(c => `<option value="${escapeHtml(c)}">${escapeHtml(c)}</option>`).join('')
-      + '<option value="__new__">+ New category…</option>';
+    await catPopulateSelect(document.getElementById('addExpenseCategory'), 'expense', { withNew: true });
   }
 
   document.getElementById('ledgerAddExpenseBtn').addEventListener('click', async () => {
@@ -76,7 +59,7 @@
     const amount = parseFloat(document.getElementById('addExpenseValue').value);
     const description = document.getElementById('addExpenseDescription').value.trim();
     const categorySelect = document.getElementById('addExpenseCategory').value;
-    const category = categorySelect === '__new__'
+    let category = categorySelect === '__new__'
       ? document.getElementById('addExpenseNewCategory').value.trim()
       : categorySelect;
     const mode = getSelectedMode('addExpenseModePills');
@@ -93,6 +76,12 @@
     if (category === 'Other' && !description){
       showMsg(msgEl, 'Description is required when category is "Other".', 'err');
       return;
+    }
+
+    if (categorySelect === '__new__'){
+      const added = await catAdd('expense', category);
+      if (added.error){ showMsg(msgEl, 'Could not save category: ' + added.error.message, 'err'); return; }
+      category = added.name;
     }
 
     let error;
