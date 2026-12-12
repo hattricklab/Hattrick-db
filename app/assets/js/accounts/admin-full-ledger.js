@@ -44,19 +44,22 @@
       customer: r.customerName, patientId: r.patientId || '', mode: r.customerPaymentMode,
       total: r.invoiceTotal, discount: r.discount, otherCharges: r.otherCharges, paid: r.customerPaidAmount,
       b2bName: r.b2bName, b2bPaid: r.paidAmountToB2B, timestamp: r.timestamp, _ledgerId: r.id,
+      byName: r.created_by_name || '', byType: r.created_by_type || '',
       clearedAmt: (r.type || 'INVOICE') === 'INVOICE' ? acctClearedTotalFor(r.invoiceNumber) : 0
     }));
     const expEntries = (expRows || []).map(r => ({
       type: 'EXPENSE', date: r.date, invoiceNumber: r.import_ref || ('EXP-' + r.id.slice(0, 8)),
       customer: r.description, patientId: '', mode: r.source, category: r.category,
       total: 0, discount: 0, paid: r.amount,
-      b2bName: '', b2bPaid: 0, timestamp: r.timestamp, _expenseId: r.id, clearedAmt: 0
+      b2bName: '', b2bPaid: 0, timestamp: r.timestamp, _expenseId: r.id, clearedAmt: 0,
+      byName: r.created_by_name || '', byType: r.created_by_type || ''
     }));
     const paymentEntries = (acctAllClearances || []).map(c => ({
       type: 'PAYMENT', date: c.clearedDate, invoiceNumber: c.invoiceNumber,
       customer: c.customerName + ' (payment against pending)', patientId: c.patientId || '', mode: c.paymentMode,
       total: 0, discount: 0, paid: c.amount,
-      b2bName: '', b2bPaid: 0, timestamp: c.timestamp, _clearanceId: c.id, clearedAmt: 0
+      b2bName: '', b2bPaid: 0, timestamp: c.timestamp, _clearanceId: c.id, clearedAmt: 0,
+      byName: c.created_by_name || '', byType: c.created_by_type || ''
     }));
 
     const transferEntries = [];
@@ -69,13 +72,15 @@
         type: 'TRANSFER', date: t.date, invoiceNumber: 'XFER-' + t.id.slice(0, 8),
         customer: label, patientId: '', mode: fromMode,
         total: 0, discount: 0, paid: amt, _transferCredit: 0, _transferDebit: amt,
-        b2bName: '', b2bPaid: 0, timestamp: t.timestamp, _transferId: t.id, clearedAmt: 0
+        b2bName: '', b2bPaid: 0, timestamp: t.timestamp, _transferId: t.id, clearedAmt: 0,
+        byName: t.created_by_name || '', byType: t.created_by_type || ''
       });
       transferEntries.push({
         type: 'TRANSFER', date: t.date, invoiceNumber: 'XFER-' + t.id.slice(0, 8),
         customer: label, patientId: '', mode: toMode,
         total: 0, discount: 0, paid: amt, _transferCredit: amt, _transferDebit: 0,
-        b2bName: '', b2bPaid: 0, timestamp: t.timestamp, _transferId: t.id, clearedAmt: 0
+        b2bName: '', b2bPaid: 0, timestamp: t.timestamp, _transferId: t.id, clearedAmt: 0,
+        byName: t.created_by_name || '', byType: t.created_by_type || ''
       });
     });
 
@@ -110,7 +115,7 @@
 
     const filtered = ledgerAllRows.filter(r => {
       if (search){
-        const hay = `${r.invoiceNumber || ''} ${r.customer || ''} ${r.b2bName || ''}`.toLowerCase();
+        const hay = `${r.invoiceNumber || ''} ${r.customer || ''} ${r.b2bName || ''} ${r.byName || ''}`.toLowerCase();
         if (!hay.includes(search)) return false;
       }
       if (patientId && !(r.patientId || '').toLowerCase().includes(patientId)) return false;
@@ -155,7 +160,7 @@
     const footer = document.getElementById('ledgerFooter');
 
     if (!rows || rows.length === 0){
-      body.innerHTML = '<tr><td colspan="10" class="empty">No records match this filter.</td></tr>';
+      body.innerHTML = '<tr><td colspan="11" class="empty">No records match this filter.</td></tr>';
       footer.innerHTML = '';
       return;
     }
@@ -187,6 +192,7 @@
         <td class="cust-meta">${escapeHtml(r.invoiceNumber)}</td>
         <td>${escapeHtml(r.customer)}</td>
         <td class="cust-meta">${escapeHtml(r.mode)}</td>
+        <td class="cust-meta">${r.byName ? escapeHtml(r.byName) + (r.byType ? ' <span style="opacity:.6;">(' + escapeHtml(r.byType) + ')</span>' : '') : '—'}</td>
         <td class="cust-meta">${acctFmt(r.paid)}</td>
         <td style="color:${m.pending > 0.009 ? 'var(--red)' : 'var(--moss)'};" class="ledger-pending-cell">
           ${canCollect ? `<button class="btn moss btn-sm ledger-collect-open">Collect ₹${m.pending.toFixed(2)}</button>` : acctFmt(m.pending)}
@@ -201,7 +207,7 @@
 
       const detailRow = `
       <tr class="ledger-detail-row" id="${rowId}" style="display:none;">
-        <td colspan="10">
+        <td colspan="11">
           <div class="ledger-detail-grid">
             <div class="ledger-detail-item"><div class="dlabel">Patient ID</div><div class="dvalue">${escapeHtml(r.patientId || '—')}</div></div>
             <div class="ledger-detail-item"><div class="dlabel">Total</div><div class="dvalue">${acctFmt(r.total)}</div></div>
@@ -218,7 +224,7 @@
 
     footer.innerHTML = `
       <tr class="total-row">
-        <td colspan="5" style="text-align:right; font-weight:600;">Totals:</td>
+        <td colspan="6" style="text-align:right; font-weight:600;">Totals:</td>
         <td>${acctFmt(sums.paid)}</td>
         <td style="color:var(--red);">${acctFmt(sums.pending)}</td>
         <td style="font-weight:700;">${acctFmt(sums.holding)}</td>
@@ -227,7 +233,7 @@
         </td>
       </tr>
       <tr class="total-row" id="ledgerFullTotalsRow" style="display:none;">
-        <td colspan="10">
+        <td colspan="11">
           <div class="ledger-detail-grid">
             <div class="ledger-detail-item"><div class="dlabel">Total</div><div class="dvalue">${acctFmt(sums.total)}</div></div>
             <div class="ledger-detail-item"><div class="dlabel">Discount</div><div class="dvalue">${acctFmt(sums.discount)}</div></div>
@@ -238,11 +244,11 @@
         </td>
       </tr>
       <tr class="total-row">
-        <td colspan="9" style="text-align:right; font-weight:700; color:var(--amber);">Cash Closing Balance (Opening Cash + Cash Credit − Cash Debit):</td>
+        <td colspan="10" style="text-align:right; font-weight:700; color:var(--amber);">Cash Closing Balance (Opening Cash + Cash Credit − Cash Debit):</td>
         <td style="font-weight:700; color:var(--amber);">${acctFmt(ledgerOpeningCashVal + (sums.cashCredit - sums.cashDebit))}</td>
       </tr>
       <tr class="total-row">
-        <td colspan="9" style="text-align:right; font-weight:700; color:var(--amber);">Bank Closing Balance (Opening Bank + Bank Credit − Bank Debit):</td>
+        <td colspan="10" style="text-align:right; font-weight:700; color:var(--amber);">Bank Closing Balance (Opening Bank + Bank Credit − Bank Debit):</td>
         <td style="font-weight:700; color:var(--amber);">${acctFmt(ledgerOpeningBankVal + (sums.bankCredit - sums.bankDebit))}</td>
       </tr>`;
 
@@ -330,7 +336,8 @@
           await sb.from('payment_clearances').insert({
             invoiceNumber: tr.dataset.invoice, customerName: custNameCell,
             patientId: sourceRow ? (sourceRow.patientId || null) : null,
-            amount: parseFloat(amount.toFixed(2)), paymentMode: mode, clearedDate: acctToday()
+            amount: parseFloat(amount.toFixed(2)), paymentMode: mode, clearedDate: acctToday(),
+            ...acctActor()
           });
           await acctLoadClearances();
           await acctLoadLedgerAll();
