@@ -1,6 +1,6 @@
 // ---------- CSV export ----------
   document.getElementById('ledgerExportCsvBtn').addEventListener('click', () => {
-    const headers = ['Type','Date','Invoice','Customer/Reason','Patient ID','Mode','Total','Discount','Received','Pending','B2B','B2B Paid','Expense','Credit','Debit','Holding'];
+    const headers = ['Type','Date','Invoice','Customer/Reason','Patient ID','Mode','Total','Discount','Received','Pending','B2B','B2B Paid','Expense','Credit','Debit','Holding','Other Charges','Category','Created By','Created By Role'];
     const csvCell = v => `"${String(v === null || v === undefined ? '' : v).replace(/"/g,'""').trim()}"`;
     const rows = ledgerAllRows.map(r => {
       const m = ledgerRowMetrics(r);
@@ -8,7 +8,8 @@
         r.type, formatDMY(r.date), r.invoiceNumber, r.customer, r.patientId || '', r.mode,
         (parseFloat(r.total)||0).toFixed(2), (parseFloat(r.discount)||0).toFixed(2), (parseFloat(r.paid)||0).toFixed(2),
         m.pending.toFixed(2), r.b2bName || '', (parseFloat(r.b2bPaid)||0).toFixed(2),
-        m.expenseAmt.toFixed(2), m.credit.toFixed(2), m.debit.toFixed(2), m.holding.toFixed(2)
+        m.expenseAmt.toFixed(2), m.credit.toFixed(2), m.debit.toFixed(2), m.holding.toFixed(2),
+        (parseFloat(r.otherCharges)||0).toFixed(2), r.category || '', r.byName || '', r.byType || ''
       ].map(csvCell).join(',');
     });
     const csv = [headers.map(csvCell).join(','), ...rows].join('\n');
@@ -89,6 +90,10 @@
         return;
       }
 
+      // New-format exports have an "Other Charges" column and their Total is the FINAL amount
+      // (already after discount). Older sheets had Total BEFORE discount, so they keep the old maths.
+      const isNewFormat = Object.prototype.hasOwnProperty.call(records[0], 'Other Charges');
+
       const num = (v) => v === '' || v === undefined ? 0 : parseFloat(v) || 0;
 
       const invoiceRecords = records
@@ -97,7 +102,7 @@
           const invoiceTotal = num(t.Total);
           const discount = num(t.Discount);
           const paid = num(t.Received);
-          const grandTotal = Math.max(0, invoiceTotal - discount);
+          const grandTotal = isNewFormat ? invoiceTotal : Math.max(0, invoiceTotal - discount);
           return {
             invoiceNumber: t.Invoice, invoiceDate: pnlParseDMY(t.Date),
             customerName: t['Customer/Reason'], patientId: t['Patient ID'] || null,
@@ -105,7 +110,7 @@
             invoiceTotal, grandTotal, customerPaidAmount: paid,
             balanceDue: Math.max(0, grandTotal - paid),
             b2bName: t.B2B || '', paidAmountToB2B: num(t['B2B Paid']),
-            discount, otherCharges: 0, testsCount: 0,
+            discount, otherCharges: num(t['Other Charges']), testsCount: 0,
             timestamp: new Date().toISOString(), type: t.Type
           };
         })
@@ -114,7 +119,7 @@
       const expenseRecords = records
         .filter(t => t.Type === 'EXPENSE')
         .map(t => ({
-          date: pnlParseDMY(t.Date), category: 'Imported', description: t['Customer/Reason'] || '',
+          date: pnlParseDMY(t.Date), category: (t.Category || '').trim() || 'Imported', description: t['Customer/Reason'] || '',
           amount: num(t.Expense), source: t.Mode || 'Cash', added_by: 'admin',
           timestamp: new Date().toISOString()
         }))
