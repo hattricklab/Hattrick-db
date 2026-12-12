@@ -60,7 +60,7 @@
       return;
     }
 
-    const { error } = await sb.from('expenses').insert({ date, category, description, amount, source, added_by: currentAdmin ? 'admin' : 'employee' });
+    const { error } = await sb.from('expenses').insert({ date, category, description, amount, source, added_by: currentAdmin ? 'admin' : 'employee', ...acctActor() });
     if (error){
       showMsg(document.getElementById('expMsg'), error.message, 'err');
       return;
