@@ -26,7 +26,12 @@
     if (!editingLedgerId) return;
 
     const entry = ledgerAllRows.find(r => r._ledgerId === editingLedgerId);
-    const invoiceTotal = entry ? (parseFloat(entry.total) || 0) : 0;
+    // entry.total is the FINAL amount (after discount, incl. other charges). Work back to the
+    // original amount first, then apply the edited discount / charges to get the new final total.
+    const oldFinal = entry ? (parseFloat(entry.total) || 0) : 0;
+    const oldDiscount = entry ? (parseFloat(entry.discount) || 0) : 0;
+    const oldCharges = entry ? (parseFloat(entry.otherCharges) || 0) : 0;
+    const originalAmount = oldFinal + oldDiscount - oldCharges;
 
     const customerName = document.getElementById('editInvCustomer').value.trim();
     const invoiceDate = document.getElementById('editInvDate').value;
@@ -44,13 +49,13 @@
       return;
     }
 
-    const grandTotal = Math.max(0, invoiceTotal - discount + otherCharges);
-    const balanceDue = Math.max(0, grandTotal - paidAmount);
+    const invoiceTotal = Math.max(0, originalAmount - discount + otherCharges);
+    const balanceDue = Math.max(0, invoiceTotal - paidAmount);
 
     const { error } = await sb.from('ledger').update({
       customerName, invoiceDate, discount, otherCharges,
       customerPaidAmount: paidAmount, customerPaymentMode: mode,
-      grandTotal, balanceDue
+      invoiceTotal, grandTotal: Math.min(invoiceTotal, paidAmount), balanceDue
     }).eq('id', editingLedgerId);
 
     if (error){ showMsg(msgEl, 'Could not save: ' + error.message, 'err'); return; }
