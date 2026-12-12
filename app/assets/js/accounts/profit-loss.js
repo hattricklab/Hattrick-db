@@ -78,10 +78,9 @@
 
 // NEW FIXED CODE (Direct Base Total Calculation):
       const invoiceTotal = parseFloat(r.invoiceTotal) || 0; // Already Discount subtract aana final total
-      const otherCharges = parseFloat(r.otherCharges) || 0;
-      
-      // Discount-a marubadiyum minus pannaama, direct-a invoiceTotal + otherCharges add panrom
-      const trueGrandTotal = Math.max(0, invoiceTotal + otherCharges);
+      // invoiceTotal is the FINAL amount: already after discount and already includes other charges.
+      // So Sales = invoiceTotal only (adding otherCharges again would count them twice).
+      const trueGrandTotal = Math.max(0, invoiceTotal);
       m.sales += trueGrandTotal;
 
 
