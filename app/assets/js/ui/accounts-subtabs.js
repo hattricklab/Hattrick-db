@@ -8,6 +8,8 @@
       container.querySelector('#subtab-' + btn.dataset.subtab).classList.add('active');
       if (btn.dataset.subtab === 'admin-ledger'){ acctLoadLedgerAll(); }
       if (btn.dataset.subtab === 'admin-pnl'){ pnlLoad(); }
+      if (btn.dataset.subtab === 'admin-advances'){ advAdminLoad(); }
+      if (btn.dataset.subtab === 'advance'){ advEmployeeLoad(); }
       if (btn.dataset.subtab === 'svc-packages'){ pkgLoadServiceSelector(); pkgLoadList(); }
     });
   });
