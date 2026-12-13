@@ -66,6 +66,13 @@
             showMsg(document.getElementById('acctPendingMsg'), 'Enter a valid amount.', 'err');
             return;
           }
+          if (amount > balance + 0.009){
+            showMsg(document.getElementById('acctPendingMsg'), `Amount is more than the pending balance (₹${balance.toFixed(2)}).`, 'err');
+            return;
+          }
+          // lock the button so a double tap cannot record the same payment twice
+          const confirmBtn = actionCell.querySelector('.acct-clear-confirm');
+          confirmBtn.disabled = true;
 
           const { error } = await sb.from('payment_clearances').insert({
             invoiceNumber: tr.dataset.invoice,
@@ -78,6 +85,7 @@
           });
 
           if (error){
+            confirmBtn.disabled = false;
             showMsg(document.getElementById('acctPendingMsg'), error.message, 'err');
             return;
           }
