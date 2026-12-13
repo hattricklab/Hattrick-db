@@ -39,17 +39,54 @@
     return [...known, ...unknown];
   }
 
+  // ---- Category rules come from the Supabase `categories` table (pnl_type + group). ----
+  // pnl_type: cogs | opex | exclude (not a profit/loss item) | income (amount-in only)
+  let pnlCatMap = {};
+  async function pnlLoadCategoryMap(){
+    pnlCatMap = {};
+    const { data, error } = await sb.from('categories').select('kind, name, group_name, pnl_type, sort_order, needs_review').limit(3000);
+    if (error || !data) return false;
+    data.forEach(c => { pnlCatMap[c.kind + '|' + pnlNormalizeCat(c.name)] = c; });
+    return true;
+  }
+  function pnlClassify(kind, cat){
+    const hit = pnlCatMap[kind + '|' + pnlNormalizeCat(cat)];
+    if (hit && hit.pnl_type) return hit.pnl_type;
+    if (kind === 'amount_in') return 'exclude';
+    return pnlIsCogsCategory(cat) ? 'cogs' : 'opex'; // older behaviour if the type is not set
+  }
+  // [{group, cats:[...]}] ordered like the Category settings (sort_order), groups kept together
+  function pnlGroupCats(kind, cats){
+    const info = c => pnlCatMap[kind + '|' + pnlNormalizeCat(c)] || {};
+    const groups = {};
+    cats.forEach(c => {
+      const i = info(c);
+      const g = i.group_name || 'Other / New';
+      (groups[g] = groups[g] || { group: g, order: 9999, cats: [] });
+      groups[g].order = Math.min(groups[g].order, i.sort_order != null ? i.sort_order : 9999);
+      groups[g].cats.push(c);
+    });
+    return Object.values(groups).sort((a, b) => a.order - b.order).map(g => ({
+      group: g.group.replace(/^[0-9A-Z]\.\s*/, ''),
+      cats: g.cats.sort((a, b) => (info(a).sort_order ?? 9999) - (info(b).sort_order ?? 9999) || a.localeCompare(b))
+    }));
+  }
+
   async function pnlLoad(){
     const thead = document.getElementById('pnlTableHead');
     const tbody = document.getElementById('pnlTableBody');
     if (!tbody) return;
     tbody.innerHTML = '<tr><td class="empty">Loading…</td></tr>';
 
-    const [{ data: invRows }, { data: expRows }, { data: clearanceRows }] = await Promise.all([
-      sb.from('ledger').select('invoiceDate, invoiceNumber, invoiceTotal, discount, otherCharges, customerPaidAmount, type').limit(5000),
+    await pnlLoadCategoryMap();
+    const ledgerCols = 'invoiceDate, invoiceNumber, invoiceTotal, discount, otherCharges, customerPaidAmount, type';
+    let ledgerRes = await sb.from('ledger').select(ledgerCols + ', category').limit(5000);
+    if (ledgerRes.error) ledgerRes = await sb.from('ledger').select(ledgerCols).limit(5000); // category column not added yet
+    const [{ data: expRows }, { data: clearanceRows }] = await Promise.all([
       sb.from('expenses').select('date, category, amount').limit(5000),
       sb.from('payment_clearances').select('invoiceNumber, amount').limit(5000)
     ]);
+    const invRows = ledgerRes.data;
 
     // Sum of payments already collected against each invoice's original
     // balanceDue (payment_clearances is a separate table, never rolled back
@@ -63,14 +100,24 @@
 
     const months = {};
     const ensureMonth = (key) => months[key] || (months[key] = {
-      sales: 0, outstanding: 0, cogsByCategory: {}, expByCategory: {}
+      sales: 0, outstanding: 0, cogsByCategory: {}, expByCategory: {},
+      incomeByCategory: {}, excludedExp: {}, excludedIn: {}
     });
 
     (invRows || []).forEach(r => {
-      if (r.type && r.type !== 'INVOICE') return; // AMOUNT_IN/etc aren't real sales
       const key = pnlMonthKey(r.invoiceDate);
       if (!key) return;
       const m = ensureMonth(key);
+      if (r.type === 'AMOUNT_IN'){
+        // Money put in by hand: only categories marked "income" reach the P&L (Other Income);
+        // capital, loans, advance returns etc. are shown below the P&L, never as profit.
+        const amtIn = parseFloat(r.customerPaidAmount) || 0;
+        const catIn = (r.category || '').trim() || 'Uncategorised';
+        const bucketIn = pnlClassify('amount_in', catIn) === 'income' ? m.incomeByCategory : m.excludedIn;
+        bucketIn[catIn] = (bucketIn[catIn] || 0) + amtIn;
+        return;
+      }
+      if (r.type && r.type !== 'INVOICE') return; // transfers etc. are never sales
       // The stored grandTotal column has been found to be unreliable on
       // some rows (sometimes = invoiceTotal, sometimes = amount paid,
       // sometimes 0) — so Sales is computed fresh here instead of trusted
@@ -96,7 +143,8 @@
       const m = ensureMonth(key);
       const amt = parseFloat(r.amount) || 0;
       const catDisplay = (r.category || 'Misc').trim() || 'Misc';
-      const bucket = pnlIsCogsCategory(catDisplay) ? m.cogsByCategory : m.expByCategory;
+      const kindOfCat = pnlClassify('expense', catDisplay);
+      const bucket = kindOfCat === 'cogs' ? m.cogsByCategory : (kindOfCat === 'exclude' ? m.excludedExp : m.expByCategory);
       bucket[catDisplay] = (bucket[catDisplay] || 0) + amt;
     });
 
@@ -115,8 +163,16 @@
       Object.keys(months[k].cogsByCategory).forEach(c => allCogsCats.add(c));
       Object.keys(months[k].expByCategory).forEach(c => allExpCats.add(c));
     });
-    const cogsCats = pnlSortCategories([...allCogsCats]);
-    const expCats = pnlSortCategories([...allExpCats]);
+    const cogsGroups = pnlGroupCats('expense', [...allCogsCats]);
+    const expGroups = pnlGroupCats('expense', [...allExpCats]);
+    const allIncomeCats = new Set(), allExclExp = new Set(), allExclIn = new Set();
+    monthKeys.forEach(k => {
+      Object.keys(months[k].incomeByCategory).forEach(c => allIncomeCats.add(c));
+      Object.keys(months[k].excludedExp).forEach(c => allExclExp.add(c));
+      Object.keys(months[k].excludedIn).forEach(c => allExclIn.add(c));
+    });
+    const sumOf = (o) => Object.values(o).reduce((a, b) => a + b, 0);
+    const groupRow = (label) => `<tr class="pnl-row-sub"><td colspan="${monthKeys.length + 1}" style="font-size:11px; letter-spacing:.06em; text-transform:uppercase; color:var(--ink-dim); padding-top:10px;">${escapeHtml(label)}</td></tr>`;
 
     const currentMonthKey = pnlMonthKey(acctToday());
 
@@ -136,8 +192,9 @@
     rows.push(`<tr class="pnl-row-highlight"><td>Sales</td>${cell(m => m.sales)}</tr>`);
 
     rows.push(`<tr class="pnl-row-highlight"><td>Cost of Goods Sold</td>${cell(m => Object.values(m.cogsByCategory).reduce((a,b)=>a+b,0))}</tr>`);
-    cogsCats.forEach(cat => {
-      rows.push(`<tr class="pnl-row-sub"><td>${escapeHtml(cat)}</td>${cell(m => m.cogsByCategory[cat] || 0)}</tr>`);
+    cogsGroups.forEach(g => {
+      rows.push(groupRow(g.group));
+      g.cats.forEach(cat => rows.push(`<tr class="pnl-row-sub"><td>${escapeHtml(cat)}</td>${cell(m => m.cogsByCategory[cat] || 0)}</tr>`));
     });
 
     rows.push(`<tr class="pnl-row-highlight pnl-row-bold"><td>Gross Profit (Sales − COGS)</td>${cell(m => {
@@ -146,22 +203,72 @@
     })}</tr>`);
 
     rows.push(`<tr class="pnl-row-section"><td>Expenses</td>${monthKeys.map(() => '<td></td>').join('')}</tr>`);
-    expCats.forEach(cat => {
-      rows.push(`<tr class="pnl-row-sub"><td>${escapeHtml(cat)}</td>${cell(m => m.expByCategory[cat] || 0)}</tr>`);
+    expGroups.forEach(g => {
+      rows.push(groupRow(g.group));
+      g.cats.forEach(cat => rows.push(`<tr class="pnl-row-sub"><td>${escapeHtml(cat)}</td>${cell(m => m.expByCategory[cat] || 0)}</tr>`));
     });
 
     rows.push(`<tr class="pnl-row-danger pnl-row-bold"><td>Total Expenses</td>${cell(m => Object.values(m.expByCategory).reduce((a,b)=>a+b,0))}</tr>`);
 
+    if (allIncomeCats.size){
+      rows.push(`<tr class="pnl-row-highlight"><td>Other Income</td>${cell(m => sumOf(m.incomeByCategory))}</tr>`);
+      [...allIncomeCats].sort().forEach(cat => {
+        rows.push(`<tr class="pnl-row-sub"><td>${escapeHtml(cat)}</td>${cell(m => m.incomeByCategory[cat] || 0)}</tr>`);
+      });
+    }
+
     rows.push(`<tr class="pnl-row-net pnl-row-bold"><td>Net Profit</td>${monthKeys.map(k => {
       const m = months[k];
-      const cogsTotal = Object.values(m.cogsByCategory).reduce((a,b)=>a+b,0);
-      const expTotal = Object.values(m.expByCategory).reduce((a,b)=>a+b,0);
-      const net = m.sales - cogsTotal - expTotal;
+      const net = m.sales - sumOf(m.cogsByCategory) - sumOf(m.expByCategory) + sumOf(m.incomeByCategory);
       const cls = k === currentMonthKey ? 'pnl-current-month' : '';
       return `<td class="${cls}" style="color:${net >= 0 ? 'var(--moss)' : 'var(--red)'}; font-weight:700;">${acctFmt(net)}</td>`;
     }).join('')}</tr>`);
 
     rows.push(`<tr class="pnl-row-outstanding"><td>Outstanding</td>${cell(m => m.outstanding)}</tr>`);
 
+    // Money that moved but is NOT profit or loss — shown so nothing is hidden.
+    if (allExclExp.size || allExclIn.size){
+      rows.push(`<tr class="pnl-row-section"><td>Not counted in profit (money movements)</td>${monthKeys.map(() => '<td></td>').join('')}</tr>`);
+      [...allExclExp].sort().forEach(cat => {
+        rows.push(`<tr class="pnl-row-sub"><td>${escapeHtml(cat)} <span style="opacity:.6;">(paid out)</span></td>${cell(m => m.excludedExp[cat] || 0)}</tr>`);
+      });
+      [...allExclIn].sort().forEach(cat => {
+        rows.push(`<tr class="pnl-row-sub"><td>${escapeHtml(cat)} <span style="opacity:.6;">(received)</span></td>${cell(m => m.excludedIn[cat] || 0)}</tr>`);
+      });
+    }
+
     tbody.innerHTML = rows.join('');
+    pnlRenderCategoryPanel();
+  }
+
+  // ---- Category settings: admin decides how each category counts in the P&L ----
+  async function pnlRenderCategoryPanel(){
+    const box = document.getElementById('pnlCategoryPanel');
+    if (!box) return;
+    const { data, error } = await sb.from('categories').select('id, kind, name, group_name, pnl_type, sort_order, needs_review').order('kind').order('sort_order').order('name').limit(3000);
+    if (error || !data || !data.length || !data.some(c => c.pnl_type)){
+      box.innerHTML = '<p class="hint">Category settings appear after the Step 3 SQL is run.</p>';
+      return;
+    }
+    const opts = (kind, cur) => (kind === 'expense'
+      ? [['cogs','Direct cost (COGS)'],['opex','Operating expense'],['exclude','Not in P&L']]
+      : [['income','Other income'],['exclude','Not income']]
+    ).map(([v, l]) => `<option value="${v}" ${v === cur ? 'selected' : ''}>${l}</option>`).join('');
+    const block = (kind, title) => `
+      <div class="panel-title" style="margin:18px 0 8px;">${title}</div>
+      <table class="cust-table"><tbody>${data.filter(c => c.kind === kind).map(c => `
+        <tr><td>${escapeHtml(c.name)}${c.needs_review ? ' <span style="color:var(--red); font-size:11px;">● needs review</span>' : ''}</td>
+        <td class="cust-meta">${escapeHtml((c.group_name || '').replace(/^[0-9A-Z]\.\s*/, ''))}</td>
+        <td><select class="field-select pnl-cat-type" data-id="${c.id}">${opts(kind, c.pnl_type)}</select></td></tr>`).join('')}
+      </tbody></table>`;
+    box.innerHTML = `<div class="panel-title" style="margin-top:28px;">Category settings — how each category counts in Profit &amp; Loss</div>
+      <p class="hint">New categories added by staff start as "Operating expense" / "Not income" and are marked for review. Change here and the P&amp;L updates.</p>
+      ${block('expense', 'Expense categories')}${block('amount_in', 'Amount-in categories')}`;
+    box.querySelectorAll('.pnl-cat-type').forEach(sel => {
+      sel.addEventListener('change', async () => {
+        const { error: upErr } = await sb.from('categories').update({ pnl_type: sel.value, needs_review: false }).eq('id', sel.dataset.id);
+        if (upErr){ alert('Could not save: ' + upErr.message); return; }
+        pnlLoad();
+      });
+    });
   }
