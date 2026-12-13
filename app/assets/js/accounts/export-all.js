@@ -16,7 +16,7 @@
 
   function xlDate(s){
     const m = String(s || '').match(/^(\d{4})-(\d{2})-(\d{2})/);
-    return m ? new Date(Date.UTC(+m[1], +m[2] - 1, +m[3])) : (s || '');
+    return m ? new Date(+m[1], +m[2] - 1, +m[3]) : (s || '');
   }
   const xlN = (v) => { const n = parseFloat(v); return isNaN(n) ? 0 : +n.toFixed(2); };
   const xlTreatName = { cogs: 'Direct cost (COGS)', opex: 'Operating expense', exclude: 'Not in P&L', income: 'Other income' };
