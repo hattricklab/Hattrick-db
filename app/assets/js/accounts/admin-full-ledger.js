@@ -290,7 +290,8 @@
         if (!entry) return;
         if (entry.type === 'EXPENSE') openExpenseEditModal(entry);
         else if (entry.type === 'PAYMENT') openPaymentEditModal(entry);
-        else if (entry.type === 'TRANSFER') alert('Deposit/Withdraw entries can\u2019t be edited — remove this one and add a new one instead.');
+        else if (entry.type === 'TRANSFER') openTransferEditModal(entry);
+        else if (entry.type === 'AMOUNT_IN') openAmountInEditModal(entry);
         else openInvoiceEditModal(entry);
       });
     });
