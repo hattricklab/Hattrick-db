@@ -357,6 +357,7 @@
       <button class="subtab-btn active" data-subtab="admin-overview">Overview</button>
       <button class="subtab-btn" data-subtab="admin-ledger">Ledger</button>
       <button class="subtab-btn" data-subtab="admin-pnl">Profit &amp; Loss</button>
+      <button class="subtab-btn" data-subtab="admin-advances">Staff Advances</button>
     </div>
 
     <div class="subtab-panel active" id="subtab-admin-overview">
@@ -500,6 +501,10 @@
         </div>
         <div id="pnlCategoryPanel"></div>
       </div>
+    </div>
+
+    <div class="subtab-panel" id="subtab-admin-advances">
+      <div id="advAdminRoot"></div>
     </div>
   </div>
 
@@ -833,6 +838,7 @@
       <button class="subtab-btn" data-subtab="pending">Pending Payments</button>
       <button class="subtab-btn" data-subtab="closing">Daily Closing</button>
       <button class="subtab-btn" data-subtab="expenses">Expenses</button>
+      <button class="subtab-btn" data-subtab="advance">My Advance</button>
     </div>
 
     <!-- TRANSACTIONS HISTORY -->
@@ -955,6 +961,11 @@
           </table>
         </div>
       </div>
+    </div>
+
+    <!-- MY ADVANCE -->
+    <div class="subtab-panel" id="subtab-advance">
+      <div id="advEmpRoot"></div>
     </div>
   </div>
 
@@ -1190,7 +1201,7 @@
 <!-- Add Amount modal -->
 <div class="modal-overlay" id="addAmountModal">
   <div class="modal-card">
-    <div class="modal-title">Add Amount</div>
+    <div class="modal-title" id="addAmountTitle">Add Amount</div>
     <div class="msg" id="addAmountMsg"></div>
     <div class="field"><label>Date</label><input id="addAmountDate" type="date" /></div>
     <div class="field"><label>Amount received (₹)</label><input id="addAmountValue" type="number" placeholder="0.00" /></div>
@@ -1224,7 +1235,7 @@
 <!-- Deposit / Withdraw modal -->
 <div class="modal-overlay" id="transferModal">
   <div class="modal-card">
-    <div class="modal-title">Deposit / Withdraw</div>
+    <div class="modal-title" id="transferModalTitle">Deposit / Withdraw</div>
     <div class="msg" id="transferMsg"></div>
     <div class="field"><label>Date</label><input id="transferDate" type="date" /></div>
     <div class="field"><label>Direction</label>
@@ -1442,6 +1453,7 @@
 <script src="assets/js/accounts/ledger-edit.js"></script>
 <script src="assets/js/accounts/csv-export.js"></script>
 <script src="assets/js/accounts/export-all.js"></script>
+<script src="assets/js/accounts/staff-advances.js"></script>
 <script src="assets/js/accounts/expenses.js"></script>
 <script src="assets/js/accounts/closing-check.js"></script>
 <script src="assets/js/accounts/pending-payments.js"></script>
