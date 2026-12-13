@@ -8,39 +8,60 @@
     amount_in: ['Manual Cash Input','Owner Investment','Loan Received','Refund Received','Other']
   };
 
-  async function catLoad(kind){
+  // Rows = [{name, group_name}], standard + custom, in display order.
+  async function catLoadRows(kind){
     const defaults = CAT_DEFAULTS[kind] || [];
-    const lower = new Set(defaults.map(d => d.toLowerCase()));
-    let names = [];
-    const { data, error } = await sb.from('categories').select('name').eq('kind', kind).order('name').limit(1000);
-    if (!error && data){
-      names = data.map(r => (r.name || '').trim());
+    let res = await sb.from('categories').select('name, group_name, sort_order').eq('kind', kind)
+      .order('sort_order', { ascending: true }).order('name').limit(1000);
+    if (res.error) res = await sb.from('categories').select('name').eq('kind', kind).order('name').limit(1000); // older table
+    let rows = [];
+    if (!res.error && res.data){
+      rows = res.data.map(r => ({ name: (r.name || '').trim(), group_name: r.group_name || '' })).filter(r => r.name);
     } else if (kind === 'expense'){
       // categories table not created yet: fall back to categories already used in expenses
       const { data: used } = await sb.from('expenses').select('category').limit(5000);
-      names = (used || []).map(r => (r.category || '').trim());
+      rows = Array.from(new Set((used || []).map(r => (r.category || '').trim()).filter(Boolean))).sort().map(n => ({ name: n, group_name: '' }));
     }
-    const custom = Array.from(new Set(names.filter(n => n && !lower.has(n.toLowerCase())))).sort();
-    return [...defaults, ...custom];
+    const have = new Set(rows.map(r => r.name.toLowerCase()));
+    defaults.forEach(d => { if (!have.has(d.toLowerCase())){ rows.push({ name: d, group_name: '' }); have.add(d.toLowerCase()); } });
+    return rows;
   }
+
+  async function catLoad(kind){ return (await catLoadRows(kind)).map(r => r.name); }
 
   async function catPopulateSelect(selectEl, kind, opts){
     const { withNew = true, selected } = opts || {};
-    const names = await catLoad(kind);
+    const rows = await catLoadRows(kind);
+    const names = rows.map(r => r.name);
     const prev = selected !== undefined ? selected : selectEl.value;
-    selectEl.innerHTML = names.map(c => `<option value="${escapeHtml(c)}">${escapeHtml(c)}</option>`).join('')
-      + (withNew ? '<option value="__new__">+ New category…</option>' : '');
+    const groups = [];
+    rows.forEach(r => {
+      const g = r.group_name || 'Other / New';
+      let grp = groups.find(x => x.g === g);
+      if (!grp){ grp = { g, items: [] }; groups.push(grp); }
+      grp.items.push(r.name);
+    });
+    const label = g => g.replace(/^[0-9A-Z]\.\s*/, ''); // "4. Premises" -> "Premises"
+    selectEl.innerHTML = groups.map(grp =>
+      `<optgroup label="${escapeHtml(label(grp.g))}">` +
+      grp.items.map(c => `<option value="${escapeHtml(c)}">${escapeHtml(c)}</option>`).join('') + '</optgroup>'
+    ).join('') + (withNew ? '<option value="__new__">+ New category…</option>' : '');
     if (names.includes(prev) || (withNew && prev === '__new__')) selectEl.value = prev;
   }
 
   // Saves a new category (no-op if it already exists, ignoring upper/lower case).
-  // Returns { name } on success or { error }.
+  // New custom categories start as "normal expense" / "not income" and are flagged for the admin
+  // to review in P&L -> Category settings. Returns { name } on success or { error }.
   async function catAdd(kind, rawName){
     const name = (rawName || '').trim().replace(/\s+/g, ' ');
     if (!name) return { error: { message: 'Enter a category name.' } };
     const existing = (await catLoad(kind)).find(n => n.toLowerCase() === name.toLowerCase());
     if (existing) return { name: existing };
-    const { error } = await sb.from('categories').insert({ kind, name, ...acctActor() });
+    const base = { kind, name, ...acctActor() };
+    let { error } = await sb.from('categories').insert({
+      ...base, pnl_type: kind === 'expense' ? 'opex' : 'exclude', group_name: 'New (needs review)', needs_review: true
+    });
+    if (error && error.code !== '23505') ({ error } = await sb.from('categories').insert(base)); // step3 columns not there yet
     if (error && error.code !== '23505') return { error };
     return { name };
   }
