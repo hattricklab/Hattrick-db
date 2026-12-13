@@ -38,7 +38,7 @@
     const discount = parseFloat(document.getElementById('editInvDiscount').value) || 0;
     const otherCharges = parseFloat(document.getElementById('editInvOtherCharges').value) || 0;
     const paidAmount = parseFloat(document.getElementById('editInvPaidAmount').value) || 0;
-    const mode = getSelectedMode('editInvModePills');
+    const mode = getSelectedMode('editInvModePills') || (entry && entry.mode) || 'Cash';
 
     if (!customerName){
       showMsg(msgEl, 'Customer name is required.', 'err');
@@ -86,7 +86,7 @@
 
     const amount = parseFloat(document.getElementById('editPaymentAmount').value);
     const clearedDate = document.getElementById('editPaymentDate').value;
-    const mode = getSelectedMode('editPaymentModePills');
+    const mode = getSelectedMode('editPaymentModePills') || 'Cash';
 
     if (isNaN(amount) || amount <= 0){
       showMsg(msgEl, 'Enter a valid amount.', 'err');
