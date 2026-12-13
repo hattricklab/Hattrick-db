@@ -11,8 +11,11 @@
     });
   }
   function getSelectedMode(containerId){
-    return document.querySelector(`#${containerId} .mode-pill.selected`).dataset.mode;
+    const el = document.querySelector(`#${containerId} .mode-pill.selected`);
+    return el ? el.dataset.mode : null; // null when nothing is selected (e.g. a Credit invoice)
   }
   wireModePills('addAmountModePills');
   wireModePills('addExpenseModePills');
   wireModePills('transferDirectionPills');
+  wireModePills('editInvModePills');
+  wireModePills('editPaymentModePills');
