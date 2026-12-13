@@ -300,7 +300,7 @@
       btn.addEventListener('click', () => {
         const tr = btn.closest('tr');
         const rowType = tr.dataset.rowType;
-        showConfirm('Remove this entry permanently? This cannot be undone.', async () => {
+        showConfirm(rowType === 'INVOICE' ? 'Remove this invoice permanently? Payments collected against it will be removed too. This cannot be undone.' : 'Remove this entry permanently? This cannot be undone.', async () => {
           if (rowType === 'EXPENSE'){
             await sb.from('expenses').delete().eq('id', tr.dataset.expId);
           } else if (rowType === 'PAYMENT'){
@@ -308,7 +308,9 @@
           } else if (rowType === 'TRANSFER'){
             await sb.from('cash_transfers').delete().eq('id', tr.dataset.transferId);
           } else {
-            await sb.from('ledger').delete().eq('id', tr.dataset.ledgerId);
+            const { error: delErr } = await sb.from('ledger').delete().eq('id', tr.dataset.ledgerId);
+            // keep cash/UPI balances honest: no orphan collections left behind for a deleted invoice
+            if (!delErr && rowType === 'INVOICE') await sb.from('payment_clearances').delete().eq('invoiceNumber', tr.dataset.invoice);
           }
           await acctLoadLedgerAll();
           await acctLoadBalances();
