@@ -42,6 +42,7 @@
   // ---- Category rules come from the Supabase `categories` table (pnl_type + group). ----
   // pnl_type: cogs | opex | exclude (not a profit/loss item) | income (amount-in only)
   let pnlCatMap = {};
+  let pnlLastData = null; // numbers behind the table; used by the Excel export
   async function pnlLoadCategoryMap(){
     pnlCatMap = {};
     const { data, error } = await sb.from('categories').select('kind, name, group_name, pnl_type, sort_order, needs_review').limit(3000);
@@ -173,6 +174,8 @@
     });
     const sumOf = (o) => Object.values(o).reduce((a, b) => a + b, 0);
     const groupRow = (label) => `<tr class="pnl-row-sub"><td colspan="${monthKeys.length + 1}" style="font-size:11px; letter-spacing:.06em; text-transform:uppercase; color:var(--ink-dim); padding-top:10px;">${escapeHtml(label)}</td></tr>`;
+
+    pnlLastData = { monthKeys, months, cogsGroups, expGroups, incomeCats: [...allIncomeCats].sort(), exclExp: [...allExclExp].sort(), exclIn: [...allExclIn].sort() };
 
     const currentMonthKey = pnlMonthKey(acctToday());
 
