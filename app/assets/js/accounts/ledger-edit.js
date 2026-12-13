@@ -68,9 +68,13 @@
 
   // ---------- Edit Payment Entry (from Admin > Ledger) ----------
   let editingClearanceId = null;
+  let editingClearanceInvoice = null;
+  let editingClearanceOldAmount = 0;
 
   function openPaymentEditModal(entry){
     editingClearanceId = entry._clearanceId;
+    editingClearanceInvoice = entry.invoiceNumber;
+    editingClearanceOldAmount = parseFloat(entry.paid) || 0;
     document.getElementById('editPaymentAmount').value = entry.paid || 0;
     document.getElementById('editPaymentDate').value = entry.date || acctToday();
     ledgerSelectModePill('editPaymentModePills', entry.mode || 'Cash');
@@ -91,6 +95,16 @@
     if (isNaN(amount) || amount <= 0){
       showMsg(msgEl, 'Enter a valid amount.', 'err');
       return;
+    }
+
+    // this payment can be at most: what the invoice still owes + what this payment already covers
+    const invRow = ledgerAllRows.find(r => r.type === 'INVOICE' && r.invoiceNumber === editingClearanceInvoice);
+    if (invRow){
+      const allowed = ledgerRowMetrics(invRow).pending + editingClearanceOldAmount;
+      if (amount > allowed + 0.009){
+        showMsg(msgEl, `Amount is more than the invoice allows (max ₹${allowed.toFixed(2)}).`, 'err');
+        return;
+      }
     }
 
     const { error } = await sb.from('payment_clearances').update({
