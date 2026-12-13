@@ -419,7 +419,8 @@
           <div>
             <input type="file" id="ledgerImportFile" class="import-input" accept="text/csv,.csv" />
             <button class="btn ghost" id="ledgerImportBtn">Import CSV backup</button>
-            <button class="btn ghost" id="ledgerExportCsvBtn">Export CSV</button>
+            <button class="btn moss" id="ledgerExportAllBtn">Export Full Accounts (Excel)</button>
+            <button class="btn ghost" id="ledgerExportCsvBtn">Export CSV (backup)</button>
           </div>
         </div>
         <div class="msg" id="ledgerImportMsg"></div>
@@ -1339,6 +1340,7 @@
 
 
 <script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2/dist/umd/supabase.min.js"></script>
+<script src="https://cdn.jsdelivr.net/npm/xlsx@0.18.5/dist/xlsx.full.min.js"></script>
 <!-- Boss: reset-password dialog (the new password is shown only once) -->
 <div class="modal-overlay" id="bossResetModal">
   <div class="modal-card">
@@ -1439,6 +1441,7 @@
 <script src="assets/js/accounts/add-expense.js"></script>
 <script src="assets/js/accounts/ledger-edit.js"></script>
 <script src="assets/js/accounts/csv-export.js"></script>
+<script src="assets/js/accounts/export-all.js"></script>
 <script src="assets/js/accounts/expenses.js"></script>
 <script src="assets/js/accounts/closing-check.js"></script>
 <script src="assets/js/accounts/pending-payments.js"></script>
