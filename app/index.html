@@ -397,9 +397,9 @@
     <div class="panel">
       <div class="panel-title">Profit &amp; loss — <span id="acctPeriodLabel2">today</span></div>
       <div class="stats-grid">
-        <div class="stat-card"><div class="stat-value" id="acctRevenueStat">—</div><div class="stat-label">Revenue</div></div>
-        <div class="stat-card"><div class="stat-value" id="acctExpenseStat">—</div><div class="stat-label">Expenses</div></div>
-        <div class="stat-card"><div class="stat-value" id="acctProfitStat">—</div><div class="stat-label">Net Profit / Loss</div></div>
+        <div class="stat-card"><div class="stat-value" id="acctRevenueStat">—</div><div class="stat-label">Collections</div></div>
+        <div class="stat-card"><div class="stat-value" id="acctExpenseStat">—</div><div class="stat-label">Expenses paid</div></div>
+        <div class="stat-card"><div class="stat-value" id="acctProfitStat">—</div><div class="stat-label">Net cash flow</div></div>
       </div>
     </div>
 
@@ -486,8 +486,8 @@
           <div class="panel-title" style="margin-bottom:0;">Profit &amp; Loss — by month</div>
         </div>
         <p class="hint" style="margin-bottom:16px;">
-          Sales = invoiced amount (Grand Total). Cost of Goods Sold = expenses logged under "SRM Settlement".
-          Gross Profit = Sales − COGS. Net Profit = Gross Profit − all other expenses. Outstanding = unpaid balance from that month's invoices.
+          Sales = final invoice amount (after discount, incl. other charges). Cost of Goods Sold = direct costs (partner labs, home collection, lab materials).
+          Gross Profit = Sales − COGS. Net Profit = Gross Profit − operating expenses + other income. Advances, owner drawings, loan principal, capital purchases and refunds are not profit/loss; they are listed at the bottom. Outstanding = unpaid balance from that month's invoices.
         </p>
         <div class="table-wrap">
           <table class="cust-table pnl-grid" id="pnlTable">
@@ -497,6 +497,7 @@
             <tbody id="pnlTableBody"></tbody>
           </table>
         </div>
+        <div id="pnlCategoryPanel"></div>
       </div>
     </div>
   </div>
