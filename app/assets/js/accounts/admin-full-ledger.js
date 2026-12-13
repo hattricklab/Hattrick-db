@@ -347,15 +347,19 @@
           const amount = parseFloat(cell.querySelector('.clear-amount-input').value);
           const mode = cell.querySelector('.mode-pill.selected').dataset.mode;
           if (isNaN(amount) || amount <= 0) return;
+          if (amount > pending + 0.009){ alert(`Amount is more than the pending balance (₹${pending.toFixed(2)}).`); return; }
+          const collectBtn = cell.querySelector('.ledger-collect-confirm');
+          collectBtn.disabled = true; // a double tap must not record the payment twice
 
           const custNameCell = tr.querySelector('td:nth-child(4)').textContent;
           const sourceRow = ledgerAllRows.find(r => r.invoiceNumber === tr.dataset.invoice && r.type === 'INVOICE');
-          await sb.from('payment_clearances').insert({
+          const { error: collectErr } = await sb.from('payment_clearances').insert({
             invoiceNumber: tr.dataset.invoice, customerName: custNameCell,
             patientId: sourceRow ? (sourceRow.patientId || null) : null,
             amount: parseFloat(amount.toFixed(2)), paymentMode: mode, clearedDate: acctToday(),
             ...acctActor()
           });
+          if (collectErr){ collectBtn.disabled = false; alert('Could not save payment: ' + collectErr.message); return; }
           await acctLoadClearances();
           await acctLoadLedgerAll();
           await acctLoadBalances();
