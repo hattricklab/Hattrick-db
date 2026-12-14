@@ -8,15 +8,35 @@
     amount_in: ['Manual Cash Input','Owner Investment','Loan Received','Refund Received','Other']
   };
 
-  // Rows = [{name, group_name}], standard + custom, in display order.
+  // "What goes in this category" help line, shown under the dropdown (filled by catLoadRows).
+  const catHintMap = {};
+  function catRefreshHint(selectEl){
+    if (!selectEl) return;
+    let el = selectEl._hintEl;
+    if (!el){
+      el = document.createElement('div');
+      el.className = 'hint cat-hint';
+      el.style.cssText = 'margin-top:6px; font-size:12px; line-height:1.4; max-width:340px;';
+      selectEl.insertAdjacentElement('afterend', el);
+      selectEl._hintEl = el;
+    }
+    el.textContent = selectEl.value === '__new__'
+      ? 'Check the list first. Add a new category only if nothing fits, and give it a short, clear name.'
+      : (catHintMap[(selectEl._catKind || 'expense') + '|' + String(selectEl.value).toLowerCase()] || '');
+  }
+
+  // Rows = [{name, group_name, hint}], standard + custom, in display order.
   async function catLoadRows(kind){
     const defaults = CAT_DEFAULTS[kind] || [];
-    let res = await sb.from('categories').select('name, group_name, sort_order').eq('kind', kind)
+    let res = await sb.from('categories').select('name, group_name, sort_order, hint').eq('kind', kind)
       .order('sort_order', { ascending: true }).order('name').limit(1000);
+    if (res.error) res = await sb.from('categories').select('name, group_name, sort_order').eq('kind', kind)
+      .order('sort_order', { ascending: true }).order('name').limit(1000);      // hint column not added yet
     if (res.error) res = await sb.from('categories').select('name').eq('kind', kind).order('name').limit(1000); // older table
     let rows = [];
     if (!res.error && res.data){
-      rows = res.data.map(r => ({ name: (r.name || '').trim(), group_name: r.group_name || '' })).filter(r => r.name);
+      rows = res.data.map(r => ({ name: (r.name || '').trim(), group_name: r.group_name || '', hint: r.hint || '' })).filter(r => r.name);
+      rows.forEach(r => { catHintMap[kind + '|' + r.name.toLowerCase()] = r.hint; });
     } else if (kind === 'expense'){
       // categories table not created yet: fall back to categories already used in expenses
       const { data: used } = await sb.from('expenses').select('category').limit(5000);
@@ -47,6 +67,9 @@
       grp.items.map(c => `<option value="${escapeHtml(c)}">${escapeHtml(c)}</option>`).join('') + '</optgroup>'
     ).join('') + (withNew ? '<option value="__new__">+ New category…</option>' : '');
     if (names.includes(prev) || (withNew && prev === '__new__')) selectEl.value = prev;
+    selectEl._catKind = kind;
+    if (!selectEl._hintWired){ selectEl.addEventListener('change', () => catRefreshHint(selectEl)); selectEl._hintWired = true; }
+    catRefreshHint(selectEl);
   }
 
   // Saves a new category (no-op if it already exists, ignoring upper/lower case).
