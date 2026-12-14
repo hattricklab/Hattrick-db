@@ -15,6 +15,7 @@
     const sel = document.getElementById('addAmountCategory');
     await catPopulateSelect(sel, 'amount_in', { withNew: true, selected: entry.category || '' });
     if (!entry.category) sel.selectedIndex = 0;   // old entry without a category: pick one
+    catRefreshHint(sel);
     document.getElementById('addAmountReason').value = (entry.customer && entry.customer !== entry.category) ? entry.customer : '';
     document.getElementById('addAmountDate').value = entry.date || acctToday();
     ledgerSelectModePill('addAmountModePills', entry.mode || 'Cash');
