@@ -18,6 +18,7 @@
     document.getElementById('addExpenseDescription').value = '';
     await expRefreshCategoryOptions();
     document.getElementById('addExpenseCategory').value = 'Other';
+    catRefreshHint(document.getElementById('addExpenseCategory'));
     document.getElementById('addExpenseNewCategory').value = '';
     document.getElementById('addExpenseNewCategoryWrap').style.display = 'none';
     document.getElementById('addExpenseDate').value = acctToday();
@@ -48,6 +49,7 @@
       document.getElementById('addExpenseNewCategory').value = category;
     }
 
+    catRefreshHint(catSelect);
     expSelectModePill(entry.mode || 'Cash');
     clearMsg(document.getElementById('addExpenseMsg'));
     openModal('addExpenseModal');
