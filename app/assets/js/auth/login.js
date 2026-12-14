@@ -32,6 +32,7 @@
     appIsBoss = adminRow.role === 'boss';
     document.body.classList.toggle('is-boss', appIsBoss);
     document.getElementById('adminGreeting').textContent = appIsBoss ? 'Boss' : 'Admin';
+    setTimeout(() => { if (appIsBoss && typeof catReviewCheck === 'function') catReviewCheck(); }, 2500); // boss: notice of new categories
     usernameInput.value = ''; passwordInput.value = '';
     const wasUnclean = leaveGuardOn(username);
     const reminderDone = fresh ? leaveReminder(wasUnclean, adminRow.name || adminRow.username, appIsBoss) : Promise.resolve(false);
