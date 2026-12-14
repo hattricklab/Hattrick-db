@@ -1,72 +1,104 @@
-// ---------- Add Amount (manual cash-in) ----------
-  document.getElementById('addAmountCategory').addEventListener('change', (e) => {
-    document.getElementById('addAmountNewCategoryWrap').style.display = e.target.value === '__new__' ? 'block' : 'none';
+// ---------- Add / Edit Expense (shared modal) ----------
+  let editingExpenseId = null;
+
+  // Categories come from the shared `categories` table (accounts/categories.js).
+  async function expRefreshCategoryOptions(){
+    await catPopulateSelect(document.getElementById('addExpenseCategory'), 'expense', { withNew: true });
+  }
+
+  document.getElementById('ledgerAddExpenseBtn').addEventListener('click', async () => {
+    editingExpenseId = null;
+    document.querySelector('#addExpenseModal .modal-title').textContent = 'Add Expense';
+    document.getElementById('addExpenseValue').value = '';
+    document.getElementById('addExpenseDescription').value = '';
+    await expRefreshCategoryOptions();
+    document.getElementById('addExpenseCategory').value = 'Other';
+    document.getElementById('addExpenseNewCategory').value = '';
+    document.getElementById('addExpenseNewCategoryWrap').style.display = 'none';
+    document.getElementById('addExpenseDate').value = acctToday();
+    expSelectModePill('Cash');
+    clearMsg(document.getElementById('addExpenseMsg'));
+    openModal('addExpenseModal');
   });
 
-  document.getElementById('ledgerAddAmountBtn').addEventListener('click', async () => {
-    document.getElementById('addAmountValue').value = '';
-    document.getElementById('addAmountReason').value = '';
-    document.getElementById('addAmountNewCategory').value = '';
-    document.getElementById('addAmountNewCategoryWrap').style.display = 'none';
-    await catPopulateSelect(document.getElementById('addAmountCategory'), 'amount_in', { withNew: true, selected: 'Manual Cash Input' });
-    document.getElementById('addAmountDate').value = acctToday();
-    clearMsg(document.getElementById('addAmountMsg'));
-    openModal('addAmountModal');
-  });
-  document.getElementById('addAmountCancelBtn').addEventListener('click', () => closeModal('addAmountModal'));
+  // Called from admin-full-ledger.js when "Edit" is clicked on an existing expense row.
+  async function openExpenseEditModal(entry){
+    editingExpenseId = entry._expenseId;
+    document.querySelector('#addExpenseModal .modal-title').textContent = 'Edit Expense';
+    document.getElementById('addExpenseValue').value = entry.paid || 0;
+    document.getElementById('addExpenseDescription').value = entry.customer || '';
+    document.getElementById('addExpenseDate').value = entry.date || acctToday();
 
-  document.getElementById('addAmountSaveBtn').addEventListener('click', async () => {
-    const msgEl = document.getElementById('addAmountMsg');
-    const amount = parseFloat(document.getElementById('addAmountValue').value);
-    const categorySelect = document.getElementById('addAmountCategory').value;
-    let category = categorySelect === '__new__' ? document.getElementById('addAmountNewCategory').value.trim() : categorySelect;
-    const details = document.getElementById('addAmountReason').value.trim();
-    const mode = getSelectedMode('addAmountModePills');
-    const dateVal = document.getElementById('addAmountDate').value || acctToday();
+    await expRefreshCategoryOptions();
+    const category = entry.category || 'Other';
+    const catSelect = document.getElementById('addExpenseCategory');
+    const optionExists = Array.from(catSelect.options).some(o => o.value === category);
+    if (optionExists){
+      catSelect.value = category;
+      document.getElementById('addExpenseNewCategoryWrap').style.display = 'none';
+      document.getElementById('addExpenseNewCategory').value = '';
+    } else {
+      catSelect.value = '__new__';
+      document.getElementById('addExpenseNewCategoryWrap').style.display = 'block';
+      document.getElementById('addExpenseNewCategory').value = category;
+    }
+
+    expSelectModePill(entry.mode || 'Cash');
+    clearMsg(document.getElementById('addExpenseMsg'));
+    openModal('addExpenseModal');
+  }
+
+  document.getElementById('addExpenseCancelBtn').addEventListener('click', () => closeModal('addExpenseModal'));
+
+  document.getElementById('addExpenseCategory').addEventListener('change', (e) => {
+    document.getElementById('addExpenseNewCategoryWrap').style.display = e.target.value === '__new__' ? 'block' : 'none';
+  });
+
+  document.getElementById('addExpenseSaveBtn').addEventListener('click', async () => {
+    const msgEl = document.getElementById('addExpenseMsg');
+    const amount = parseFloat(document.getElementById('addExpenseValue').value);
+    const description = document.getElementById('addExpenseDescription').value.trim();
+    const categorySelect = document.getElementById('addExpenseCategory').value;
+    let category = categorySelect === '__new__'
+      ? document.getElementById('addExpenseNewCategory').value.trim()
+      : categorySelect;
+    const mode = getSelectedMode('addExpenseModePills');
+    const dateVal = document.getElementById('addExpenseDate').value || acctToday();
 
     if (isNaN(amount) || amount <= 0){
       showMsg(msgEl, 'Enter a valid amount.', 'err');
       return;
     }
-
     if (categorySelect === '__new__' && !category){
       showMsg(msgEl, 'Enter a name for the new category.', 'err');
       return;
     }
-    if (category === 'Other' && !details){
-      showMsg(msgEl, 'Details are required when category is "Other".', 'err');
+    if (category === 'Other' && !description){
+      showMsg(msgEl, 'Description is required when category is "Other".', 'err');
       return;
     }
+
     if (categorySelect === '__new__'){
-      const added = await catAdd('amount_in', category);
+      const added = await catAdd('expense', category);
       if (added.error){ showMsg(msgEl, 'Could not save category: ' + added.error.message, 'err'); return; }
       category = added.name;
     }
-    const reason = details || category;
 
-    const record = {
-      category,
-      invoiceNumber: `CASH-${Date.now()}`,
-      invoiceDate: dateVal,
-      customerId: null,
-      customerName: reason,
-      b2bName: '',
-      customerPaymentMode: mode,
-      paymentType: 'Full',
-      invoiceTotal: 0,
-      grandTotal: amount,
-      customerPaidAmount: amount,
-      balanceDue: 0,
-      paidAmountToB2B: 0,
-      discount: 0,
-      otherCharges: 0,
-      testsCount: 0,
-      type: 'AMOUNT_IN'
-    };
-    const { error } = await sb.from('ledger').insert({ ...record, ...acctActor() });
+    let error;
+    if (editingExpenseId){
+      ({ error } = await sb.from('expenses').update({
+        category, description, amount, source: mode, date: dateVal
+      }).eq('id', editingExpenseId));
+    } else {
+      ({ error } = await sb.from('expenses').insert({
+        date: dateVal, category, description, amount, source: mode, added_by: currentAdmin ? 'admin' : 'employee', ...acctActor()
+      }));
+    }
     if (error){ showMsg(msgEl, 'Could not save: ' + error.message, 'err'); return; }
 
-    closeModal('addAmountModal');
+    editingExpenseId = null;
+    closeModal('addExpenseModal');
     await acctLoadLedgerAll();
     await acctLoadBalances();
+    await expLoad();
   });
