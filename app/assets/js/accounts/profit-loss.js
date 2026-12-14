@@ -253,13 +253,32 @@
       box.innerHTML = '<p class="hint">Category settings appear after the Step 3 SQL is run.</p>';
       return;
     }
+    // categories staff added (needs review) go to the TOP so the admin sees them straight away
+    const ordered = data.map((c, i) => ({ c, i }))
+      .sort((x, y) => x.c.kind.localeCompare(y.c.kind) || (y.c.needs_review ? 1 : 0) - (x.c.needs_review ? 1 : 0) || x.i - y.i).map(x => x.c);
+    const reviewCount = data.filter(c => c.needs_review).length;
+
+    // names used by entries but not present in the list (e.g. typed before the list existed)
+    const known = new Set(data.map(c => c.kind + '|' + pnlNormalizeCat(c.name)));
+    const [{ data: usedExp }, { data: usedIn }] = await Promise.all([
+      sb.from('expenses').select('category').limit(5000),
+      sb.from('ledger').select('category').eq('type', 'AMOUNT_IN').limit(5000)
+    ]);
+    const missing = [];
+    const seenMissing = new Set();
+    const addMissing = (kind, rows) => (rows || []).forEach(r => {
+      const n = (r.category || '').trim(); const k = kind + '|' + pnlNormalizeCat(n);
+      if (n && !known.has(k) && !seenMissing.has(k)){ seenMissing.add(k); missing.push({ kind, name: n }); }
+    });
+    addMissing('expense', usedExp); addMissing('amount_in', usedIn);
+
     const opts = (kind, cur) => (kind === 'expense'
       ? [['cogs','Direct cost (COGS)'],['opex','Operating expense'],['exclude','Not in P&L']]
       : [['income','Other income'],['exclude','Not income']]
     ).map(([v, l]) => `<option value="${v}" ${v === cur ? 'selected' : ''}>${l}</option>`).join('');
     const block = (kind, title) => `
       <div class="panel-title" style="margin:18px 0 8px;">${title}</div>
-      <table class="cust-table"><tbody>${data.filter(c => c.kind === kind).map(c => `
+      <table class="cust-table"><tbody>${ordered.filter(c => c.kind === kind).map(c => `
         <tr><td>${escapeHtml(c.name)}${c.needs_review ? ' <span style="color:var(--red); font-size:11px;">● needs review</span>' : ''}</td>
         <td class="cust-meta">${escapeHtml((c.group_name || '').replace(/^[0-9A-Z]\.\s*/, ''))}</td>
         <td><select class="field-select pnl-cat-type" data-id="${c.id}">${opts(kind, c.pnl_type)}</select></td>
@@ -267,7 +286,22 @@
       </tbody></table>`;
     box.innerHTML = `<div class="panel-title" style="margin-top:28px;">Category settings — how each category counts in Profit &amp; Loss</div>
       <p class="hint">New categories added by staff start as "Operating expense" / "Not income" and are marked for review. Change here and the P&amp;L updates.</p>
+      ${reviewCount ? `<p class="hint" style="color:var(--red); font-weight:600;">● ${reviewCount} categor${reviewCount === 1 ? 'y needs' : 'ies need'} review. They are at the top of each list below; use Rename to give a clear name.</p>` : ''}
+      ${missing.length ? `<div class="panel-title" style="margin:18px 0 8px;">Used in entries but not in the list yet</div>
+        <table class="cust-table"><tbody>${missing.map(m => `<tr><td>${escapeHtml(m.name)} <span class="cust-meta">(${m.kind === 'expense' ? 'expense' : 'amount-in'})</span></td>
+          <td><button class="btn moss btn-sm pnl-cat-register" data-kind="${m.kind}" data-name="${escapeHtml(m.name)}">Add to list</button></td></tr>`).join('')}</tbody></table>` : ''}
       ${block('expense', 'Expense categories')}${block('amount_in', 'Amount-in categories')}`;
+    box.querySelectorAll('.pnl-cat-register').forEach(btn => {
+      btn.addEventListener('click', async () => {
+        btn.disabled = true;
+        const { error: regErr } = await sb.from('categories').insert({
+          kind: btn.dataset.kind, name: btn.dataset.name, pnl_type: btn.dataset.kind === 'expense' ? 'opex' : 'exclude',
+          group_name: 'New (needs review)', needs_review: true, ...acctActor()
+        });
+        if (regErr && regErr.code !== '23505'){ btn.disabled = false; alert('Could not add: ' + regErr.message); return; }
+        pnlLoad();
+      });
+    });
     // Rename / merge: renames the category AND every entry using it in one safe step (database function)
     box.querySelectorAll('.pnl-cat-rename').forEach(btn => {
       btn.addEventListener('click', async () => {
