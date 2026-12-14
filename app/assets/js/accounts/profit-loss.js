@@ -248,7 +248,7 @@
   async function pnlRenderCategoryPanel(){
     const box = document.getElementById('pnlCategoryPanel');
     if (!box) return;
-    const { data, error } = await sb.from('categories').select('id, kind, name, group_name, pnl_type, sort_order, needs_review').order('kind').order('sort_order').order('name').limit(3000);
+    const { data, error } = await sb.from('categories').select('id, kind, name, group_name, pnl_type, sort_order, needs_review, is_system').order('kind').order('sort_order').order('name').limit(3000);
     if (error || !data || !data.length || !data.some(c => c.pnl_type)){
       box.innerHTML = '<p class="hint">Category settings appear after the Step 3 SQL is run.</p>';
       return;
@@ -262,11 +262,28 @@
       <table class="cust-table"><tbody>${data.filter(c => c.kind === kind).map(c => `
         <tr><td>${escapeHtml(c.name)}${c.needs_review ? ' <span style="color:var(--red); font-size:11px;">● needs review</span>' : ''}</td>
         <td class="cust-meta">${escapeHtml((c.group_name || '').replace(/^[0-9A-Z]\.\s*/, ''))}</td>
-        <td><select class="field-select pnl-cat-type" data-id="${c.id}">${opts(kind, c.pnl_type)}</select></td></tr>`).join('')}
+        <td><select class="field-select pnl-cat-type" data-id="${c.id}">${opts(kind, c.pnl_type)}</select></td>
+        <td>${c.is_system ? '' : `<button class="btn ghost btn-sm pnl-cat-rename" data-kind="${c.kind}" data-name="${escapeHtml(c.name)}">Rename</button>`}</td></tr>`).join('')}
       </tbody></table>`;
     box.innerHTML = `<div class="panel-title" style="margin-top:28px;">Category settings — how each category counts in Profit &amp; Loss</div>
       <p class="hint">New categories added by staff start as "Operating expense" / "Not income" and are marked for review. Change here and the P&amp;L updates.</p>
       ${block('expense', 'Expense categories')}${block('amount_in', 'Amount-in categories')}`;
+    // Rename / merge: renames the category AND every entry using it in one safe step (database function)
+    box.querySelectorAll('.pnl-cat-rename').forEach(btn => {
+      btn.addEventListener('click', async () => {
+        const oldName = btn.dataset.name, kind = btn.dataset.kind;
+        const typed = prompt('Rename "' + oldName + '" to:\n(Type an existing category name to merge into it.)', oldName);
+        if (typed === null) return;
+        const newName = typed.trim();
+        if (!newName || newName === oldName) return;
+        if (!confirm('Change "' + oldName + '" to "' + newName + '"?\nEvery entry using it will show the new name. Amounts do not change.')) return;
+        btn.disabled = true;
+        const { data, error: rnErr } = await sb.rpc('rename_category', { p_kind: kind, p_old: oldName, p_new: newName });
+        if (rnErr){ btn.disabled = false; alert('Could not rename: ' + rnErr.message); return; }
+        alert((data && data.merged ? 'Merged into "' + data.name + '". ' : 'Renamed to "' + data.name + '". ') + (data ? data.entries : 0) + ' entries updated.');
+        pnlLoad();
+      });
+    });
     box.querySelectorAll('.pnl-cat-type').forEach(sel => {
       sel.addEventListener('change', async () => {
         const { error: upErr } = await sb.from('categories').update({ pnl_type: sel.value, needs_review: false }).eq('id', sel.dataset.id);
