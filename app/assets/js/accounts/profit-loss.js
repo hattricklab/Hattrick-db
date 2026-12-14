@@ -282,7 +282,7 @@
         <tr><td>${escapeHtml(c.name)}${c.needs_review ? ' <span style="color:var(--red); font-size:11px;">● needs review</span>' : ''}</td>
         <td class="cust-meta">${escapeHtml((c.group_name || '').replace(/^[0-9A-Z]\.\s*/, ''))}</td>
         <td><select class="field-select pnl-cat-type" data-id="${c.id}">${opts(kind, c.pnl_type)}</select></td>
-        <td>${c.is_system ? '' : `<button class="btn ghost btn-sm pnl-cat-rename" data-kind="${c.kind}" data-name="${escapeHtml(c.name)}">Rename</button>`}</td></tr>`).join('')}
+        <td>${c.needs_review ? `<button class="btn moss btn-sm pnl-cat-ok" data-id="${c.id}">Mark OK</button> ` : ''}${c.is_system ? '' : `<button class="btn ghost btn-sm pnl-cat-rename" data-kind="${c.kind}" data-name="${escapeHtml(c.name)}">Rename</button>`}</td></tr>`).join('')}
       </tbody></table>`;
     box.innerHTML = `<div class="panel-title" style="margin-top:28px;">Category settings — how each category counts in Profit &amp; Loss</div>
       <p class="hint">New categories added by staff start as "Operating expense" / "Not income" and are marked for review. Change here and the P&amp;L updates.</p>
@@ -291,6 +291,15 @@
         <table class="cust-table"><tbody>${missing.map(m => `<tr><td>${escapeHtml(m.name)} <span class="cust-meta">(${m.kind === 'expense' ? 'expense' : 'amount-in'})</span></td>
           <td><button class="btn moss btn-sm pnl-cat-register" data-kind="${m.kind}" data-name="${escapeHtml(m.name)}">Add to list</button></td></tr>`).join('')}</tbody></table>` : ''}
       ${block('expense', 'Expense categories')}${block('amount_in', 'Amount-in categories')}`;
+    box.querySelectorAll('.pnl-cat-ok').forEach(btn => {
+      btn.addEventListener('click', async () => {
+        btn.disabled = true;
+        const { error: okErr } = await sb.from('categories').update({ needs_review: false }).eq('id', btn.dataset.id);
+        if (okErr){ btn.disabled = false; alert('Could not save: ' + okErr.message); return; }
+        pnlLoad();
+        if (typeof catReviewCheck === 'function') catReviewCheck();
+      });
+    });
     box.querySelectorAll('.pnl-cat-register').forEach(btn => {
       btn.addEventListener('click', async () => {
         btn.disabled = true;
@@ -316,6 +325,7 @@
         if (rnErr){ btn.disabled = false; alert('Could not rename: ' + rnErr.message); return; }
         alert((data && data.merged ? 'Merged into "' + data.name + '". ' : 'Renamed to "' + data.name + '". ') + (data ? data.entries : 0) + ' entries updated.');
         pnlLoad();
+        if (typeof catReviewCheck === 'function') catReviewCheck();
       });
     });
     box.querySelectorAll('.pnl-cat-type').forEach(sel => {
@@ -323,6 +333,7 @@
         const { error: upErr } = await sb.from('categories').update({ pnl_type: sel.value, needs_review: false }).eq('id', sel.dataset.id);
         if (upErr){ alert('Could not save: ' + upErr.message); return; }
         pnlLoad();
+        if (typeof catReviewCheck === 'function') catReviewCheck();
       });
     });
   }
