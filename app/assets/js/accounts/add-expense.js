@@ -1,6 +1,11 @@
 // ---------- Add / Edit Expense (shared modal) ----------
   let editingExpenseId = null;
 
+  function expSelectModePill(mode){
+    const pills = document.querySelectorAll('#addExpenseModePills .mode-pill');
+    pills.forEach(p => p.classList.toggle('selected', p.dataset.mode === mode));
+  }
+
   // Categories come from the shared `categories` table (accounts/categories.js).
   async function expRefreshCategoryOptions(){
     await catPopulateSelect(document.getElementById('addExpenseCategory'), 'expense', { withNew: true });
