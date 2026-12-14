@@ -6,6 +6,7 @@
       container.querySelectorAll('.subtab-panel').forEach(p => p.classList.remove('active'));
       btn.classList.add('active');
       container.querySelector('#subtab-' + btn.dataset.subtab).classList.add('active');
+      if (typeof catReviewCheck === 'function') catReviewCheck();
       if (btn.dataset.subtab === 'admin-ledger'){ acctLoadLedgerAll(); }
       if (btn.dataset.subtab === 'admin-pnl'){ pnlLoad(); }
       if (btn.dataset.subtab === 'admin-advances'){ advAdminLoad(); }
