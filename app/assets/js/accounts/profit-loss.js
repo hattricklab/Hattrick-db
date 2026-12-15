@@ -248,7 +248,7 @@
   async function pnlRenderCategoryPanel(){
     const box = document.getElementById('pnlCategoryPanel');
     if (!box) return;
-    const { data, error } = await sb.from('categories').select('id, kind, name, group_name, pnl_type, sort_order, needs_review, is_system').order('kind').order('sort_order').order('name').limit(3000);
+    const { data, error } = await sb.from('categories').select('id, kind, name, group_name, pnl_type, sort_order, needs_review, is_system, locked').order('kind').order('sort_order').order('name').limit(3000);
     if (error || !data || !data.length || !data.some(c => c.pnl_type)){
       box.innerHTML = '<p class="hint">Category settings appear after the Step 3 SQL is run.</p>';
       return;
@@ -276,21 +276,46 @@
       ? [['cogs','Direct cost (COGS)'],['opex','Operating expense'],['exclude','Not in P&L']]
       : [['income','Other income'],['exclude','Not income']]
     ).map(([v, l]) => `<option value="${v}" ${v === cur ? 'selected' : ''}>${l}</option>`).join('');
+    const isBoss = (typeof appIsBoss !== 'undefined' && appIsBoss);
     const block = (kind, title) => `
-      <div class="panel-title" style="margin:18px 0 8px;">${title}</div>
+      <div class="panel-title" style="margin:18px 0 8px;">${title}
+        <button class="btn ghost btn-sm pnl-cat-merge" data-kind="${kind}" style="margin-left:12px;">Merge ticked…</button></div>
       <table class="cust-table"><tbody>${ordered.filter(c => c.kind === kind).map(c => `
-        <tr><td>${escapeHtml(c.name)}${c.needs_review ? ' <span style="color:var(--red); font-size:11px;">● needs review</span>' : ''}</td>
+        <tr><td>${(!c.locked && (!c.is_system || isBoss)) ? `<input type="checkbox" class="pnl-cat-pick" data-kind="${c.kind}" data-name="${escapeHtml(c.name)}" data-type="${c.pnl_type || ''}" style="margin-right:8px;">` : ''}${escapeHtml(c.name)}${c.locked ? ' <span class="cust-meta" title="Used by the app itself">🔒</span>' : ''}${c.needs_review ? ' <span style="color:var(--red); font-size:11px;">● needs review</span>' : ''}</td>
         <td class="cust-meta">${escapeHtml((c.group_name || '').replace(/^[0-9A-Z]\.\s*/, ''))}</td>
         <td><select class="field-select pnl-cat-type" data-id="${c.id}">${opts(kind, c.pnl_type)}</select></td>
-        <td>${c.needs_review ? `<button class="btn moss btn-sm pnl-cat-ok" data-id="${c.id}">Mark OK</button> ` : ''}${c.is_system ? '' : `<button class="btn ghost btn-sm pnl-cat-rename" data-kind="${c.kind}" data-name="${escapeHtml(c.name)}">Rename</button>`}</td></tr>`).join('')}
+        <td>${c.needs_review ? `<button class="btn moss btn-sm pnl-cat-ok" data-id="${c.id}">Mark OK</button> ` : ''}${(c.locked || (c.is_system && !isBoss)) ? '' : `<button class="btn ghost btn-sm pnl-cat-rename" data-kind="${c.kind}" data-name="${escapeHtml(c.name)}">Rename</button>`}</td></tr>`).join('')}
       </tbody></table>`;
     box.innerHTML = `<div class="panel-title" style="margin-top:28px;">Category settings — how each category counts in Profit &amp; Loss</div>
-      <p class="hint">New categories added by staff start as "Operating expense" / "Not income" and are marked for review. Change here and the P&amp;L updates.</p>
+      <p class="hint">New categories added by staff start as "Operating expense" / "Not income" and are marked for review. <b>Rename</b> changes the name on every linked entry. Tick two or more and press <b>Merge</b> to make them one category. 🔒 = used by the app itself, cannot be changed.</p>
       ${reviewCount ? `<p class="hint" style="color:var(--red); font-weight:600;">● ${reviewCount} categor${reviewCount === 1 ? 'y needs' : 'ies need'} review. They are at the top of each list below; use Rename to give a clear name.</p>` : ''}
       ${missing.length ? `<div class="panel-title" style="margin:18px 0 8px;">Used in entries but not in the list yet</div>
         <table class="cust-table"><tbody>${missing.map(m => `<tr><td>${escapeHtml(m.name)} <span class="cust-meta">(${m.kind === 'expense' ? 'expense' : 'amount-in'})</span></td>
           <td><button class="btn moss btn-sm pnl-cat-register" data-kind="${m.kind}" data-name="${escapeHtml(m.name)}">Add to list</button></td></tr>`).join('')}</tbody></table>` : ''}
       ${block('expense', 'Expense categories')}${block('amount_in', 'Amount-in categories')}`;
+    // Merge: tick two or more categories, give ONE name (an existing one or a new one)
+    box.querySelectorAll('.pnl-cat-merge').forEach(btn => {
+      btn.addEventListener('click', async () => {
+        const kind = btn.dataset.kind;
+        const picked = [...box.querySelectorAll('.pnl-cat-pick')].filter(x => x.dataset.kind === kind && x.checked);
+        if (picked.length < 2){ alert('Tick at least two categories to merge.'); return; }
+        const names = picked.map(x => x.dataset.name);
+        const types = [...new Set(picked.map(x => x.dataset.type))];
+        const typed = prompt('Merge these into ONE category:\n• ' + names.join('\n• ') + '\n\nName of the merged category (one of these, or a new name):', names[0]);
+        if (typed === null) return;
+        const newName = typed.trim();
+        if (!newName) return;
+        let warn = '';
+        if (types.length > 1) warn = '\n\n⚠ These have different P&L types. The merged category will count as "' + picked[0].dataset.type + '" (the first ticked), so profit can change.';
+        if (!confirm('Merge ' + names.length + ' categories into "' + newName + '"?\nEvery entry using them will show the new name. Amounts do not change.' + warn)) return;
+        btn.disabled = true;
+        const { data, error: mgErr } = await sb.rpc('merge_categories', { p_kind: kind, p_olds: names, p_new: newName, p_pnl_type: picked[0].dataset.type || null, p_by: (acctActor().created_by_name || null) });
+        if (mgErr){ btn.disabled = false; alert('Could not merge: ' + mgErr.message); return; }
+        alert('Merged ' + data.merged + ' categories into "' + data.name + '". ' + data.entries + ' entries updated.');
+        pnlLoad();
+        if (typeof catReviewCheck === 'function') catReviewCheck();
+      });
+    });
     box.querySelectorAll('.pnl-cat-ok').forEach(btn => {
       btn.addEventListener('click', async () => {
         btn.disabled = true;
@@ -321,7 +346,7 @@
         if (!newName || newName === oldName) return;
         if (!confirm('Change "' + oldName + '" to "' + newName + '"?\nEvery entry using it will show the new name. Amounts do not change.')) return;
         btn.disabled = true;
-        const { data, error: rnErr } = await sb.rpc('rename_category', { p_kind: kind, p_old: oldName, p_new: newName });
+        const { data, error: rnErr } = await sb.rpc('rename_category', { p_kind: kind, p_old: oldName, p_new: newName, p_by: (acctActor().created_by_name || null) });
         if (rnErr){ btn.disabled = false; alert('Could not rename: ' + rnErr.message); return; }
         alert((data && data.merged ? 'Merged into "' + data.name + '". ' : 'Renamed to "' + data.name + '". ') + (data ? data.entries : 0) + ' entries updated.');
         pnlLoad();
