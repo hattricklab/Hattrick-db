@@ -43,7 +43,8 @@
       rows = Array.from(new Set((used || []).map(r => (r.category || '').trim()).filter(Boolean))).sort().map(n => ({ name: n, group_name: '' }));
     }
     const have = new Set(rows.map(r => r.name.toLowerCase()));
-    defaults.forEach(d => { if (!have.has(d.toLowerCase())){ rows.push({ name: d, group_name: '' }); have.add(d.toLowerCase()); } });
+    // the table is the source of truth once it is filled; the built-in list is only a fallback
+    if (rows.length < 5) defaults.forEach(d => { if (!have.has(d.toLowerCase())){ rows.push({ name: d, group_name: '' }); have.add(d.toLowerCase()); } });
     return rows;
   }
 
