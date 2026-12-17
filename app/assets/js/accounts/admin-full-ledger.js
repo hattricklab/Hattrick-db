@@ -90,7 +90,46 @@
       return new Date(b.timestamp) - new Date(a.timestamp);
     });
     ledgerPopulateMonthFilter();
+    ledgerPopulateCategoryAndByFilters();
+    if (ledgerPendingJump){            // arrived from a P&L number / category: show exactly those entries
+      ledgerResetFilters(false);
+      if (ledgerPendingJump.category) document.getElementById('ledgerCategoryFilter').value = ledgerPendingJump.category;
+      if (ledgerPendingJump.month) document.getElementById('ledgerMonthFilter').value = ledgerPendingJump.month;
+      ledgerPendingJump = null;
+    }
     ledgerApplyFilters();
+  }
+
+  let ledgerPendingJump = null;
+  // Open the Ledger already filtered (used by Profit & Loss: click a number or "View entries")
+  function ledgerJumpTo(opts){
+    ledgerPendingJump = { category: (opts && opts.category) || '', month: (opts && opts.month) || '' };
+    const btn = document.querySelector('#tab-admin-accounts .subtab-btn[data-subtab="admin-ledger"]');
+    if (btn) btn.click();              // opens the Ledger and reloads it; the filter is applied when it has loaded
+  }
+
+  function ledgerPopulateCategoryAndByFilters(){
+    const cats = new Map(), people = new Set();
+    ledgerAllRows.forEach(r => {
+      const c = (r.category || '').trim();
+      if (c && !cats.has(c.toLowerCase())) cats.set(c.toLowerCase(), c);
+      if (r.byName) people.add(r.byName);
+    });
+    const catSel = document.getElementById('ledgerCategoryFilter'), bySel = document.getElementById('ledgerByFilter');
+    const curCat = catSel.value, curBy = bySel.value;
+    catSel.innerHTML = '<option value="">All Categories</option>' +
+      [...cats.values()].sort((a, b) => a.localeCompare(b)).map(c => `<option value="${escapeHtml(c)}">${escapeHtml(c)}</option>`).join('');
+    bySel.innerHTML = '<option value="">Entered by: Everyone</option>' +
+      [...people].sort().map(n => `<option value="${escapeHtml(n)}">${escapeHtml(n)}</option>`).join('') +
+      '<option value="__none__">(not recorded — older entries)</option>';
+    catSel.value = curCat; bySel.value = curBy;
+  }
+
+  function ledgerResetFilters(apply){
+    ['ledgerSearch', 'ledgerPatientIdFilter', 'ledgerMonthFilter', 'ledgerModeFilter', 'ledgerCategoryFilter', 'ledgerByFilter', 'ledgerStartDate', 'ledgerEndDate']
+      .forEach(id => { const el = document.getElementById(id); if (el) el.value = ''; });
+    ['ledgerStartDate', 'ledgerEndDate'].forEach(id => document.getElementById(id).dispatchEvent(new Event('change'))); // refresh the DD/MM/YYYY boxes
+    if (apply !== false) ledgerApplyFilters();
   }
 
   function ledgerPopulateMonthFilter(){
@@ -112,8 +151,13 @@
     const mode = document.getElementById('ledgerModeFilter').value;
     const startDate = document.getElementById('ledgerStartDate').value;
     const endDate = document.getElementById('ledgerEndDate').value;
+    const category = document.getElementById('ledgerCategoryFilter').value.trim().toLowerCase();
+    const by = document.getElementById('ledgerByFilter').value;
 
     const filtered = ledgerAllRows.filter(r => {
+      if (category && (r.category || '').trim().toLowerCase() !== category) return false;
+      if (by === '__none__'){ if (r.byName) return false; }
+      else if (by && (r.byName || '') !== by) return false;
       if (search){
         const hay = `${r.invoiceNumber || ''} ${r.customer || ''} ${r.b2bName || ''} ${r.byName || ''} ${r.category || ''}`.toLowerCase();
         if (!hay.includes(search)) return false;
@@ -369,10 +413,11 @@
     });
   }
 
-  ['ledgerSearch','ledgerPatientIdFilter','ledgerMonthFilter','ledgerModeFilter','ledgerStartDate','ledgerEndDate'].forEach(id => {
+  ['ledgerSearch','ledgerPatientIdFilter','ledgerMonthFilter','ledgerModeFilter','ledgerCategoryFilter','ledgerByFilter','ledgerStartDate','ledgerEndDate'].forEach(id => {
     document.getElementById(id).addEventListener('input', ledgerApplyFilters);
     document.getElementById(id).addEventListener('change', ledgerApplyFilters);
   });
+  document.getElementById('ledgerClearFiltersBtn').addEventListener('click', () => ledgerResetFilters(true));
 
   document.getElementById('ledgerSaveOpeningBtn').addEventListener('click', async () => {
     const cashVal = parseFloat(document.getElementById('ledgerOpeningCash').value) || 0;
