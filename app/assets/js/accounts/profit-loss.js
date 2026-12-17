@@ -186,9 +186,12 @@
 
     // ---------- Body ----------
     const rupee = (n) => n ? acctFmt(n) : '<span class="pnl-zero">–</span>';
-    const cell = (fn) => monthKeys.map(k =>
-      `<td class="${k === currentMonthKey ? 'pnl-current-month' : ''}">${rupee(fn(months[k]))}</td>`
-    ).join('');
+    // cat given -> the number is clickable and opens the Ledger filtered to that category + month
+    const cell = (fn, cat) => monthKeys.map(k => {
+      const v = fn(months[k]);
+      const clickable = cat && cat !== 'Uncategorised' && Math.abs(v) > 0.009;
+      return `<td class="${k === currentMonthKey ? 'pnl-current-month' : ''}"${clickable ? ` data-cat="${escapeHtml(cat)}" data-month="${k}" title="Click to see these entries" style="cursor:pointer; text-decoration:underline dotted;"` : ''}>${rupee(v)}</td>`;
+    }).join('');
 
     const rows = [];
 
@@ -197,7 +200,7 @@
     rows.push(`<tr class="pnl-row-highlight"><td>Cost of Goods Sold</td>${cell(m => Object.values(m.cogsByCategory).reduce((a,b)=>a+b,0))}</tr>`);
     cogsGroups.forEach(g => {
       rows.push(groupRow(g.group));
-      g.cats.forEach(cat => rows.push(`<tr class="pnl-row-sub"><td>${escapeHtml(cat)}</td>${cell(m => m.cogsByCategory[cat] || 0)}</tr>`));
+      g.cats.forEach(cat => rows.push(`<tr class="pnl-row-sub"><td>${escapeHtml(cat)}</td>${cell(m => m.cogsByCategory[cat] || 0, cat)}</tr>`));
     });
 
     rows.push(`<tr class="pnl-row-highlight pnl-row-bold"><td>Gross Profit (Sales − COGS)</td>${cell(m => {
@@ -208,7 +211,7 @@
     rows.push(`<tr class="pnl-row-section"><td>Expenses</td>${monthKeys.map(() => '<td></td>').join('')}</tr>`);
     expGroups.forEach(g => {
       rows.push(groupRow(g.group));
-      g.cats.forEach(cat => rows.push(`<tr class="pnl-row-sub"><td>${escapeHtml(cat)}</td>${cell(m => m.expByCategory[cat] || 0)}</tr>`));
+      g.cats.forEach(cat => rows.push(`<tr class="pnl-row-sub"><td>${escapeHtml(cat)}</td>${cell(m => m.expByCategory[cat] || 0, cat)}</tr>`));
     });
 
     rows.push(`<tr class="pnl-row-danger pnl-row-bold"><td>Total Expenses</td>${cell(m => Object.values(m.expByCategory).reduce((a,b)=>a+b,0))}</tr>`);
@@ -216,7 +219,7 @@
     if (allIncomeCats.size){
       rows.push(`<tr class="pnl-row-highlight"><td>Other Income</td>${cell(m => sumOf(m.incomeByCategory))}</tr>`);
       [...allIncomeCats].sort().forEach(cat => {
-        rows.push(`<tr class="pnl-row-sub"><td>${escapeHtml(cat)}</td>${cell(m => m.incomeByCategory[cat] || 0)}</tr>`);
+        rows.push(`<tr class="pnl-row-sub"><td>${escapeHtml(cat)}</td>${cell(m => m.incomeByCategory[cat] || 0, cat)}</tr>`);
       });
     }
 
@@ -233,14 +236,17 @@
     if (allExclExp.size || allExclIn.size){
       rows.push(`<tr class="pnl-row-section"><td>Not counted in profit (money movements)</td>${monthKeys.map(() => '<td></td>').join('')}</tr>`);
       [...allExclExp].sort().forEach(cat => {
-        rows.push(`<tr class="pnl-row-sub"><td>${escapeHtml(cat)} <span style="opacity:.6;">(paid out)</span></td>${cell(m => m.excludedExp[cat] || 0)}</tr>`);
+        rows.push(`<tr class="pnl-row-sub"><td>${escapeHtml(cat)} <span style="opacity:.6;">(paid out)</span></td>${cell(m => m.excludedExp[cat] || 0, cat)}</tr>`);
       });
       [...allExclIn].sort().forEach(cat => {
-        rows.push(`<tr class="pnl-row-sub"><td>${escapeHtml(cat)} <span style="opacity:.6;">(received)</span></td>${cell(m => m.excludedIn[cat] || 0)}</tr>`);
+        rows.push(`<tr class="pnl-row-sub"><td>${escapeHtml(cat)} <span style="opacity:.6;">(received)</span></td>${cell(m => m.excludedIn[cat] || 0, cat)}</tr>`);
       });
     }
 
     tbody.innerHTML = rows.join('');
+    tbody.querySelectorAll('td[data-cat]').forEach(td => td.addEventListener('click', () => {
+      if (typeof ledgerJumpTo === 'function') ledgerJumpTo({ category: td.dataset.cat, month: td.dataset.month });
+    }));
     pnlRenderCategoryPanel();
   }
 
@@ -261,8 +267,8 @@
     // names used by entries but not present in the list (e.g. typed before the list existed)
     const known = new Set(data.map(c => c.kind + '|' + pnlNormalizeCat(c.name)));
     const [{ data: usedExp }, { data: usedIn }] = await Promise.all([
-      sb.from('expenses').select('category').limit(5000),
-      sb.from('ledger').select('category').eq('type', 'AMOUNT_IN').limit(5000)
+      sb.from('expenses').select('category, date').limit(5000),
+      sb.from('ledger').select('category, invoiceDate').eq('type', 'AMOUNT_IN').limit(5000)
     ]);
     const missing = [];
     const seenMissing = new Set();
@@ -271,6 +277,21 @@
       if (n && !known.has(k) && !seenMissing.has(k)){ seenMissing.add(k); missing.push({ kind, name: n }); }
     });
     addMissing('expense', usedExp); addMissing('amount_in', usedIn);
+    // how many entries use each category, and when it was last used
+    const usage = {};
+    const countUse = (kind, rows, dateKey) => (rows || []).forEach(r => {
+      const n = (r.category || '').trim(); if (!n) return;
+      const k = kind + '|' + pnlNormalizeCat(n);
+      const u = usage[k] = usage[k] || { n: 0, last: '' };
+      u.n += 1; if ((r[dateKey] || '') > u.last) u.last = r[dateKey] || '';
+    });
+    countUse('expense', usedExp, 'date'); countUse('amount_in', usedIn, 'invoiceDate');
+    const useText = (c) => {
+      const u = usage[c.kind + '|' + pnlNormalizeCat(c.name)];
+      if (!u) return '<span class="cust-meta">no entries</span>';
+      const d = u.last ? new Date(u.last).toLocaleDateString('en-IN', { day: '2-digit', month: 'short' }) : '';
+      return `<span class="cust-meta">${u.n} entr${u.n === 1 ? 'y' : 'ies'}${d ? ' · last ' + d : ''}</span>`;
+    };
 
     const opts = (kind, cur) => (kind === 'expense'
       ? [['cogs','Direct cost (COGS)'],['opex','Operating expense'],['exclude','Not in P&L']]
@@ -281,10 +302,10 @@
       <div class="panel-title" style="margin:18px 0 8px;">${title}
         <button class="btn ghost btn-sm pnl-cat-merge" data-kind="${kind}" style="margin-left:12px;">Merge ticked…</button></div>
       <table class="cust-table"><tbody>${ordered.filter(c => c.kind === kind).map(c => `
-        <tr><td>${(!c.locked && (!c.is_system || isBoss)) ? `<input type="checkbox" class="pnl-cat-pick" data-kind="${c.kind}" data-name="${escapeHtml(c.name)}" data-type="${c.pnl_type || ''}" style="margin-right:8px;">` : ''}${escapeHtml(c.name)}${c.locked ? ' <span class="cust-meta" title="Used by the app itself">🔒</span>' : ''}${c.needs_review ? ' <span style="color:var(--red); font-size:11px;">● needs review</span>' : ''}</td>
+        <tr><td>${(!c.locked && (!c.is_system || isBoss)) ? `<input type="checkbox" class="pnl-cat-pick" data-kind="${c.kind}" data-name="${escapeHtml(c.name)}" data-type="${c.pnl_type || ''}" style="margin-right:8px;">` : ''}${escapeHtml(c.name)}${c.locked ? ' <span class="cust-meta" title="Used by the app itself">🔒</span>' : ''}${c.needs_review ? ' <span style="color:var(--red); font-size:11px;">● needs review</span>' : ''}<br>${useText(c)}</td>
         <td class="cust-meta">${escapeHtml((c.group_name || '').replace(/^[0-9A-Z]\.\s*/, ''))}</td>
         <td><select class="field-select pnl-cat-type" data-id="${c.id}">${opts(kind, c.pnl_type)}</select></td>
-        <td>${c.needs_review ? `<button class="btn moss btn-sm pnl-cat-ok" data-id="${c.id}">Mark OK</button> ` : ''}${(c.locked || (c.is_system && !isBoss)) ? '' : `<button class="btn ghost btn-sm pnl-cat-rename" data-kind="${c.kind}" data-name="${escapeHtml(c.name)}">Rename</button>`}</td></tr>`).join('')}
+ <td><button class="btn ghost btn-sm pnl-cat-view" data-name="${escapeHtml(c.name)}">View entries</button> ${c.needs_review ? `<button class="btn moss btn-sm pnl-cat-ok" data-id="${c.id}">Mark OK</button> ` : ''}${(c.locked || (c.is_system && !isBoss)) ? '' : `<button class="btn ghost btn-sm pnl-cat-rename" data-kind="${c.kind}" data-name="${escapeHtml(c.name)}">Rename</button>`}</td></tr>`).join('')}
       </tbody></table>`;
     box.innerHTML = `<div class="panel-title" style="margin-top:28px;">Category settings — how each category counts in Profit &amp; Loss</div>
       <p class="hint">New categories added by staff start as "Operating expense" / "Not income" and are marked for review. <b>Rename</b> changes the name on every linked entry. Tick two or more and press <b>Merge</b> to make them one category. 🔒 = used by the app itself, cannot be changed.</p>
@@ -316,6 +337,9 @@
         if (typeof catReviewCheck === 'function') catReviewCheck();
       });
     });
+    box.querySelectorAll('.pnl-cat-view').forEach(btn => btn.addEventListener('click', () => {
+      if (typeof ledgerJumpTo === 'function') ledgerJumpTo({ category: btn.dataset.name });
+    }));
     box.querySelectorAll('.pnl-cat-ok').forEach(btn => {
       btn.addEventListener('click', async () => {
         btn.disabled = true;
