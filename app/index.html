@@ -353,6 +353,7 @@
 
   <!-- Accounts -->
   <div class="tab-panel" id="tab-admin-accounts">
+    <div id="catReviewBanner" style="display:none;"></div>
     <div class="subtabs">
       <button class="subtab-btn active" data-subtab="admin-overview">Overview</button>
       <button class="subtab-btn" data-subtab="admin-ledger">Ledger</button>
@@ -440,6 +441,9 @@
           <div class="field" style="max-width:150px;"><select class="field-select" id="ledgerModeFilter">
             <option value="">All Modes</option><option>Cash</option><option>UPI</option><option>Card</option><option>Credit</option><option>Bank</option>
           </select></div>
+          <div class="field" style="max-width:190px;"><select class="field-select" id="ledgerCategoryFilter"><option value="">All Categories</option></select></div>
+          <div class="field" style="max-width:200px;"><select class="field-select" id="ledgerByFilter"><option value="">Entered by: Everyone</option></select></div>
+          <div class="field" style="max-width:130px;"><button class="btn ghost" id="ledgerClearFiltersBtn" type="button">Clear filters</button></div>
         </div>
         <div class="form-row">
           <div class="field" style="max-width:170px;"><label>Start date</label>
@@ -1454,6 +1458,7 @@
 <script src="assets/js/accounts/csv-export.js"></script>
 <script src="assets/js/accounts/export-all.js"></script>
 <script src="assets/js/accounts/staff-advances.js"></script>
+<script src="assets/js/accounts/category-review.js"></script>
 <script src="assets/js/accounts/expenses.js"></script>
 <script src="assets/js/accounts/closing-check.js"></script>
 <script src="assets/js/accounts/pending-payments.js"></script>
