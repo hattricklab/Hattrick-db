@@ -1,8 +1,5 @@
 
-// ---------- Attendance: auto check-in, heartbeat, admin timer, dashboard ----------
-// Employees use checkins.employee_id.
-// Admins use checkins.admin_id.
-// Boss has no attendance.
+// ---------- Attendance: Auto check-in, heartbeat, timers and dashboard ----------
 
 const ATT_STALE_MS = 14 * 3600 * 1000;
 const ATT_LIMIT_MS = 4 * 3600 * 1000;
@@ -23,22 +20,8 @@ let attWatchHandle = null;
 let attDashHandle = null;
 let attClockHandle = null;
 
-const attGate = document.getElementById('attGate');
-const attGateTitle = document.getElementById('attGateTitle');
-const attGateText = document.getElementById('attGateText');
-const attGatePrimary = document.getElementById('attGatePrimary');
-const attGateSecondary = document.getElementById('attGateSecondary');
-const attGateMsg = document.getElementById('attGateMsg');
-
-const admStatusTag = document.getElementById('admStatusTag');
-const admStatusText = document.getElementById('admStatusText');
-const admTimer = document.getElementById('admTimer');
-const admPunchBtn = document.getElementById('admPunchBtn');
-
 const ATT_SESSION_COLS = 'id, check_in, last_seen, idle_logout_at';
-
-const ATT_SAVE_FAIL =
-  'Could not save. Check your connection and try again.';
+const ATT_SAVE_FAIL = 'Could not save. Check your connection and try again.';
 
 // ---------- Formatting ----------
 
@@ -82,9 +65,7 @@ async function attFetchOpenSession() {
 }
 
 async function attPunchIn() {
-  if (!attActor) {
-    return { ok: false };
-  }
+  if (!attActor) return { ok: false };
 
   const nowIso = new Date().toISOString();
 
@@ -114,9 +95,7 @@ async function attPunchIn() {
 }
 
 async function attPunchOut() {
-  if (!attSession) {
-    return { ok: false };
-  }
+  if (!attSession) return { ok: false };
 
   const out = new Date();
 
@@ -166,9 +145,7 @@ function attLogoutAfterCheckout() {
 // ---------- Close previous attendance ----------
 
 async function attCloseStale() {
-  if (!attSession) {
-    return { ok: false };
-  }
+  if (!attSession) return { ok: false };
 
   const ci = new Date(attSession.check_in).getTime();
 
@@ -202,7 +179,7 @@ async function attCloseStale() {
   return { ok: true };
 }
 
-// ---------- Heartbeat ----------
+// ---------- Heartbeat: Supabase update every 5 minutes ----------
 
 async function attHeartbeat() {
   if (!attSession) return;
@@ -223,7 +200,6 @@ async function attHeartbeat() {
   }
 }
 
-// Called by login.js before idle logout.
 async function attMarkIdleLogout() {
   if (!attSession) return;
 
@@ -242,6 +218,25 @@ async function attMarkIdleLogout() {
 // ---------- Attendance gate ----------
 
 function attShowGate(mode, extra) {
+  const attGate = document.getElementById('attGate');
+  const attGateTitle = document.getElementById('attGateTitle');
+  const attGateText = document.getElementById('attGateText');
+  const attGatePrimary = document.getElementById('attGatePrimary');
+  const attGateSecondary = document.getElementById('attGateSecondary');
+  const attGateMsg = document.getElementById('attGateMsg');
+
+  if (
+    !attGate ||
+    !attGateTitle ||
+    !attGateText ||
+    !attGatePrimary ||
+    !attGateSecondary ||
+    !attGateMsg
+  ) {
+    console.error('Attendance gate elements are missing.');
+    return;
+  }
+
   attGateMode = mode;
 
   const name = attActor ? attActor.name : '';
@@ -262,7 +257,7 @@ function attShowGate(mode, extra) {
   } else if (mode === 'stale') {
     cfg = {
       title: "You didn't check out last time",
-      text: `Your previous check-in was not closed. It will be marked as forgot to check out and a fresh check-in will be created.`,
+      text: 'Your previous attendance will be marked as forgot to check out and a fresh check-in will be created.',
       p: ['Mark it & Check In', attGateStale],
       s: ['Log out', attGateLogout]
     };
@@ -328,13 +323,13 @@ function attHideGate() {
   const previousMode = attGateMode;
 
   attGateMode = null;
+  attGateActions = { primary: null, secondary: null };
 
-  attGateActions = {
-    primary: null,
-    secondary: null
-  };
+  const attGate = document.getElementById('attGate');
 
-  attGate.style.display = 'none';
+  if (attGate) {
+    attGate.style.display = 'none';
+  }
 
   if (
     previousMode &&
@@ -349,31 +344,44 @@ async function attRunGate(which) {
 
   if (!fn) return;
 
-  attGatePrimary.disabled = true;
-  attGateSecondary.disabled = true;
-  attGateMsg.textContent = '';
+  const primary = document.getElementById('attGatePrimary');
+  const secondary = document.getElementById('attGateSecondary');
+  const msg = document.getElementById('attGateMsg');
+
+  if (primary) primary.disabled = true;
+  if (secondary) secondary.disabled = true;
+  if (msg) msg.textContent = '';
 
   try {
     await fn();
   } catch (e) {
     console.error('Attendance gate action failed:', e);
-    attGateMsg.textContent =
-      'Something went wrong. Please try again.';
+    if (msg) {
+      msg.textContent = 'Something went wrong. Please try again.';
+    }
   }
 
   if (attGateMode) {
-    attGatePrimary.disabled = false;
-    attGateSecondary.disabled = false;
+    if (primary) primary.disabled = false;
+    if (secondary) secondary.disabled = false;
   }
 }
 
-attGatePrimary.addEventListener('click', () => {
-  attRunGate('primary');
-});
+// Attach gate buttons once.
+const attGatePrimaryButton = document.getElementById('attGatePrimary');
+const attGateSecondaryButton = document.getElementById('attGateSecondary');
 
-attGateSecondary.addEventListener('click', () => {
-  attRunGate('secondary');
-});
+if (attGatePrimaryButton) {
+  attGatePrimaryButton.addEventListener('click', () => {
+    attRunGate('primary');
+  });
+}
+
+if (attGateSecondaryButton) {
+  attGateSecondaryButton.addEventListener('click', () => {
+    attRunGate('secondary');
+  });
+}
 
 // ---------- Gate actions ----------
 
@@ -381,7 +389,8 @@ async function attGateCheckIn() {
   const r = await attPunchIn();
 
   if (!r.ok) {
-    attGateMsg.textContent = ATT_SAVE_FAIL;
+    const msg = document.getElementById('attGateMsg');
+    if (msg) msg.textContent = ATT_SAVE_FAIL;
     return;
   }
 
@@ -392,14 +401,16 @@ async function attGateStale() {
   const c = await attCloseStale();
 
   if (!c.ok) {
-    attGateMsg.textContent = ATT_SAVE_FAIL;
+    const msg = document.getElementById('attGateMsg');
+    if (msg) msg.textContent = ATT_SAVE_FAIL;
     return;
   }
 
   const r = await attPunchIn();
 
   if (!r.ok) {
-    attGateMsg.textContent = ATT_SAVE_FAIL;
+    const msg = document.getElementById('attGateMsg');
+    if (msg) msg.textContent = ATT_SAVE_FAIL;
     attAfterSessionChange();
     return;
   }
@@ -408,15 +419,16 @@ async function attGateStale() {
 }
 
 async function attGateNotice() {
+  if (!attSession) return;
+
   const { error } = await sb
     .from('checkins')
-    .update({
-      idle_logout_at: null
-    })
+    .update({ idle_logout_at: null })
     .eq('id', attSession.id);
 
   if (error) {
-    attGateMsg.textContent = ATT_SAVE_FAIL;
+    const msg = document.getElementById('attGateMsg');
+    if (msg) msg.textContent = ATT_SAVE_FAIL;
     return;
   }
 
@@ -428,7 +440,8 @@ async function attGateCheckOut() {
   const r = await attPunchOut();
 
   if (!r.ok) {
-    attGateMsg.textContent = ATT_SAVE_FAIL;
+    const msg = document.getElementById('attGateMsg');
+    if (msg) msg.textContent = ATT_SAVE_FAIL;
   }
 }
 
@@ -438,17 +451,22 @@ async function attGateSnooze() {
 }
 
 async function attGateRetry() {
-  await attInit(attActor);
+  if (attActor) await attInit(attActor);
 }
 
 async function attGateLogout() {
   await doLogout();
 }
 
-// ---------- Admin timer ----------
+// ---------- Admin timer: UI-only, no Supabase request per second ----------
 
 function attRenderAdminWidget() {
-  if (!admTimer || !admStatusTag || !admStatusText || !admPunchBtn) {
+  const timer = document.getElementById('admTimer');
+  const statusTag = document.getElementById('admStatusTag');
+  const statusText = document.getElementById('admStatusText');
+  const punchBtn = document.getElementById('admPunchBtn');
+
+  if (!timer || !statusTag || !statusText || !punchBtn) {
     return;
   }
 
@@ -456,24 +474,24 @@ function attRenderAdminWidget() {
     const elapsed =
       Date.now() - new Date(attSession.check_in).getTime();
 
-    admTimer.textContent = formatElapsed(elapsed);
-    admTimer.classList.remove('idle');
+    timer.textContent = formatElapsed(elapsed);
+    timer.classList.remove('idle');
 
-    admStatusTag.classList.add('active');
-    admStatusText.textContent = 'On shift';
+    statusTag.classList.add('active');
+    statusText.textContent = 'On shift';
 
-    admPunchBtn.textContent = 'Check Out';
-    admPunchBtn.className = 'punch-btn out';
+    punchBtn.textContent = 'Check Out';
+    punchBtn.className = 'punch-btn out';
 
   } else {
-    admTimer.textContent = '00:00:00';
-    admTimer.classList.add('idle');
+    timer.textContent = '00:00:00';
+    timer.classList.add('idle');
 
-    admStatusTag.classList.remove('active');
-    admStatusText.textContent = 'Off shift';
+    statusTag.classList.remove('active');
+    statusText.textContent = 'Off shift';
 
-    admPunchBtn.textContent = 'Check In';
-    admPunchBtn.className = 'punch-btn in';
+    punchBtn.textContent = 'Check In';
+    punchBtn.className = 'punch-btn in';
   }
 }
 
@@ -483,12 +501,11 @@ function attStartAdminClock() {
     attClockHandle = null;
   }
 
+  attRenderAdminWidget();
+
   if (!attActor || attActor.kind !== 'admin' || !attSession) {
-    attRenderAdminWidget();
     return;
   }
-
-  attRenderAdminWidget();
 
   attClockHandle = setInterval(() => {
     if (
@@ -500,8 +517,46 @@ function attStartAdminClock() {
     } else {
       clearInterval(attClockHandle);
       attClockHandle = null;
+      attRenderAdminWidget();
     }
   }, ATT_CLOCK_REFRESH_MS);
+}
+
+// ---------- Admin manual Check In / Check Out ----------
+
+function attAttachAdminPunchButton() {
+  const punchBtn = document.getElementById('admPunchBtn');
+
+  if (!punchBtn || punchBtn.dataset.attendanceBound === 'true') {
+    return;
+  }
+
+  punchBtn.dataset.attendanceBound = 'true';
+
+  punchBtn.addEventListener('click', async () => {
+    punchBtn.disabled = true;
+
+    try {
+      if (!attSession) {
+        const result = await attPunchIn();
+
+        if (!result.ok) {
+          alert(ATT_SAVE_FAIL);
+        }
+      } else {
+        const result = await attPunchOut();
+
+        if (!result.ok) {
+          alert(ATT_SAVE_FAIL);
+        }
+      }
+    } catch (e) {
+      console.error('Admin attendance button error:', e);
+      alert(ATT_SAVE_FAIL);
+    }
+
+    punchBtn.disabled = false;
+  });
 }
 
 // ---------- Session lifecycle ----------
@@ -518,6 +573,7 @@ function attAfterSessionChange() {
   }
 
   if (attActor && attActor.kind === 'admin') {
+    attAttachAdminPunchButton();
     attStartAdminClock();
     attLoadDashboard();
   }
@@ -537,7 +593,7 @@ function attAfterSessionChange() {
   attNextReminderAt = 0;
 }
 
-// No checkout reminder timer is started.
+// Checkout reminder is intentionally disabled.
 function attWatchTick() {
   return;
 }
@@ -549,7 +605,6 @@ async function attInit(actor) {
 
   attActor = actor;
 
-  // Boss does not have attendance.
   if (actor.kind === 'boss') {
     const wrap = document.getElementById('admClockWrap');
 
@@ -574,7 +629,7 @@ async function attInit(actor) {
 
   attAfterSessionChange();
 
-  // No open row: Employee and Admin both auto check-in.
+  // Employee and Admin both automatically check in.
   if (!attSession) {
     const result = await attPunchIn();
 
@@ -585,7 +640,7 @@ async function attInit(actor) {
     return;
   }
 
-  // Calculate gap from last_seen, not check_in.
+  // Gap is measured from last_seen, not check_in.
   const lastSeen = new Date(
     attSession.last_seen || attSession.check_in
   ).getTime();
@@ -597,7 +652,7 @@ async function attInit(actor) {
 
   const gap = Math.max(0, Date.now() - lastSeen);
 
-  // More than 4 hours: close old row and require login again.
+  // More than 4 hours: close old row and require fresh login.
   if (gap > ATT_LIMIT_MS) {
     const closed = await attCloseStale();
 
@@ -607,13 +662,13 @@ async function attInit(actor) {
     }
 
     attAfterSessionChange();
-
     await doLogout();
+
     return;
   }
 
   // More than 30 minutes and up to 4 hours:
-  // close old row and create a new attendance row automatically.
+  // close old row and automatically create a new row.
   if (gap > ATT_SNOOZE_MS) {
     const closed = await attCloseStale();
 
@@ -645,6 +700,7 @@ async function attInit(actor) {
 function attStartDashRefresh() {
   if (attDashHandle) {
     clearInterval(attDashHandle);
+    attDashHandle = null;
   }
 
   attDashHandle = setInterval(() => {
@@ -656,7 +712,7 @@ function attStartDashRefresh() {
   }, ATT_DASH_REFRESH_MS);
 }
 
-// ---------- Stop attendance timers ----------
+// ---------- Stop all attendance timers ----------
 
 function attStop() {
   [
@@ -679,43 +735,12 @@ function attStop() {
   attSession = null;
 }
 
-// Update heartbeat when user returns to the tab.
+// When user returns to the tab, send a heartbeat.
 document.addEventListener('visibilitychange', () => {
   if (!document.hidden) {
     attHeartbeat();
   }
 });
-
-// ---------- Admin manual Check In / Check Out button ----------
-
-if (admPunchBtn) {
-  admPunchBtn.addEventListener('click', async () => {
-    admPunchBtn.disabled = true;
-
-    try {
-      if (!attSession) {
-        const result = await attPunchIn();
-
-        if (!result.ok) {
-          alert(ATT_SAVE_FAIL);
-        }
-      } else {
-        const result = await attPunchOut();
-
-        if (!result.ok) {
-          alert(ATT_SAVE_FAIL);
-        }
-      }
-    } catch (e) {
-      console.error('Admin attendance button error:', e);
-      alert(ATT_SAVE_FAIL);
-    }
-
-    if (admPunchBtn) {
-      admPunchBtn.disabled = false;
-    }
-  });
-}
 
 // ---------- Admin dashboard: leave information ----------
 
@@ -820,9 +845,7 @@ async function attLoadDashboard() {
     }
 
     if (r.idle_logout_at) {
-      notes.push(
-        `Idle logout at ${attFmtTime(r.idle_logout_at)}`
-      );
+      notes.push(`Idle logout at ${attFmtTime(r.idle_logout_at)}`);
     }
 
     return {
