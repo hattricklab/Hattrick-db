@@ -81,7 +81,8 @@
       cashDifference: parseFloat((actualCash - acctClosingCashVal).toFixed(2)),
       calculatedDigital: acctClosingUpiVal,
       actualDigital,
-      digitalDifference: parseFloat((actualDigital - acctClosingUpiVal).toFixed(2))
+      digitalDifference: parseFloat((actualDigital - acctClosingUpiVal).toFixed(2)),
+      ...acctActor()
     };
 
     const { error } = await sb.from('account_closures').insert(record);
