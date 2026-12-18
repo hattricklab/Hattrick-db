@@ -50,9 +50,8 @@
       pkgLoadServiceSelector(),
       pkgLoadList(),
       loadAdminCustomers(),
-      loadAdminStats(),
+      labTownLoad(),
       acctRefreshAdminOverview(),
-      loadDashboardAccountsCard(),
       // the staff tools (customer registration, invoice generator, ...) need their data too
       loadCustomers(),
       suggestNextPatientId(),
@@ -69,11 +68,12 @@
     const reminderDone = fresh ? leaveReminder(wasUnclean, row.name || row.username, false) : Promise.resolve(false);
     showScreen('employee');
     await reminderDone;
-    // Employee idle auto-logout disabled.
+    startIdleWatch();
     await loadOpenSession();
     pwCheckPending();
     taskInitEmployee();
     await Promise.allSettled([
+      labTownLoad(),
       loadHistory(),
       loadCustomers(),
       suggestNextPatientId(),
