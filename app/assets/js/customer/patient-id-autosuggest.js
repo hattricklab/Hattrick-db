@@ -52,7 +52,8 @@
       email: document.getElementById('custEmail').value.trim() || null,
       address: document.getElementById('custAddress').value.trim() || null,
       branch: document.getElementById('custBranch').value.trim() || null,
-      dateAdded: new Date().toISOString()
+      dateAdded: new Date().toISOString(),
+      ...acctActor()
     };
 
     const { error } = await sb.from('customers').insert(newCustomer);
