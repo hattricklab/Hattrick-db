@@ -97,7 +97,8 @@
             item_name: inp.dataset.item,
             category: cat,
             quantity: inp.value === '' ? null : Number(inp.value),
-            updated_at: new Date().toISOString()
+            updated_at: new Date().toISOString(),
+            ...acctUpdater()
           }));
 
           btn.disabled = true;
@@ -105,6 +106,11 @@
           btn.disabled = false;
 
           if (error){ showMsg(msgEl, error.message, 'err'); return; }
+          // one log row per item, so the Lab Town dashboard can show what each person updated
+          const { error: logErr } = await sb.from('inventory_updates').insert(updates.map(u => ({
+            item_name: u.item_name, category: u.category, quantity: u.quantity, updated_at: u.updated_at, ...acctUpdater()
+          })));
+          if (logErr) console.warn('Could not log the stock update:', logErr.message);
           showMsg(msgEl, `${cat} updated.`, 'ok');
         });
       });
