@@ -23,7 +23,8 @@
       if (btn.dataset.tab === 'admin-customers'){ loadAdminCustomers(); }
       if (btn.dataset.tab === 'admin-inventory'){ loadAdminInventory(); }
       if (btn.dataset.tab === 'admin-services'){ loadServices(); }
-      if (btn.dataset.tab === 'admin-dashboard'){ loadDashboardAccountsCard(); loadAdminStats(); }
+      if (btn.dataset.tab === 'admin-dashboard' || btn.dataset.tab === 'dashboard'){ labTownLoad(); }
+      if (btn.dataset.tab === 'admin-camps'){ campsLoad(); }
       if (btn.dataset.tab === 'inventory'){ loadInventoryList(); }
       if (btn.dataset.tab === 'timelog'){ loadHistory(); }
     });
