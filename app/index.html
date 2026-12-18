@@ -12,6 +12,7 @@
 <link rel="stylesheet" href="assets/css/ui.css">
 <link rel="stylesheet" href="assets/css/tools-header-tool.css">
 <link rel="stylesheet" href="assets/css/dashboard.css">
+<link rel="stylesheet" href="assets/css/lab-town.css">
 <link rel="stylesheet" href="assets/css/customer.css">
 <link rel="stylesheet" href="assets/css/employee.css">
 <link rel="stylesheet" href="assets/css/invoice.css">
@@ -72,6 +73,7 @@
     <button class="tab-btn" data-tab="admin-accounts">Accounts</button>
     <button class="tab-btn" data-tab="admin-customers">Customers</button>
     <button class="tab-btn" data-tab="admin-inventory">Inventory</button>
+    <button class="tab-btn" data-tab="admin-camps">Health Camps</button>
     <button class="tab-btn" data-tab="admin-tools">Tools</button>
     <button class="tab-btn boss-only" data-tab="admin-security">Users &amp; Security</button>
     <div class="tabs-label">Staff tools</div>
@@ -82,33 +84,21 @@
     <button class="tab-btn staff-timelog" data-tab="timelog">My Time Log</button>
   </div>
 
-  <!-- Dashboard -->
+  <!-- Dashboard: Lab Town achievements (each person sees only their own) -->
   <div class="tab-panel active" id="tab-admin-dashboard">
-    <div class="stats-grid">
-      <div class="stat-card" id="statEmployeesCard" style="cursor:pointer;"><div class="stat-value" id="statEmployees">—</div><div class="stat-label">Employees ›</div></div>
-      <div class="stat-card" id="statCustomersCard" style="cursor:pointer;"><div class="stat-value" id="statCustomers">—</div><div class="stat-label">Customers ›</div></div>
-      <div class="stat-card" id="statServicesCard" style="cursor:pointer;"><div class="stat-value" id="statServices">—</div><div class="stat-label">Services ›</div></div>
-      <div class="stat-card"><div class="stat-value" id="statActive">—</div><div class="stat-label">On Shift Now</div></div>
-      <div class="stat-card" id="statInventoryCard" style="cursor:pointer;"><div class="stat-value" id="statLowStock">—</div><div class="stat-label">Low Stock ›</div></div>
-      <div class="stat-card" id="statAccountsCard" style="cursor:pointer; text-align:left; padding:20px 22px;">
-        <div class="stat-label" style="margin-bottom:12px;">Accounts ›</div>
-        <div style="display:flex; justify-content:space-between; font-size:13px; padding:4px 0;"><span class="cust-meta">Cash Balance</span><strong id="dashCashBalance">—</strong></div>
-        <div style="display:flex; justify-content:space-between; font-size:13px; padding:4px 0;"><span class="cust-meta">Digital Balance</span><strong id="dashDigitalBalance">—</strong></div>
-        <div style="display:flex; justify-content:space-between; font-size:13px; padding:4px 0;"><span class="cust-meta">Today's Profit</span><strong id="dashTodayProfit">—</strong></div>
-      </div>
-    </div>
+    <div id="labTownRootAdmin"></div>
+  </div>
 
-    <div class="att-card" id="attDashCard">
+  <!-- Employee Management -->
+  <div class="tab-panel" id="tab-admin-employees">
+    <div class="att-card" style="margin-top:0; margin-bottom:20px;" id="attDashCard">
       <div class="att-card-head">
         <span class="att-card-title">Attendance &mdash; on shift now</span>
         <button class="btn ghost btn-sm" id="attDashRefresh">Refresh</button>
       </div>
       <div id="attDashBody"><div class="empty">Loading&hellip;</div></div>
     </div>
-  </div>
 
-  <!-- Employee Management -->
-  <div class="tab-panel" id="tab-admin-employees">
     <div class="panel" style="display:none;"><!-- old form hidden: accounts are now created from the Boss tab "Users & Security" -->
       <div class="panel-title">Create employee</div>
       <div class="msg" id="empMsg"></div>
@@ -512,6 +502,32 @@
     </div>
   </div>
 
+  <!-- Health Camps -->
+  <div class="tab-panel" id="tab-admin-camps">
+    <div class="panel">
+      <div class="panel-title">Add a health camp</div>
+      <div class="msg" id="campMsg"></div>
+      <div class="form-row">
+        <div class="field"><label>Camp date</label><input id="campDate" type="date" /></div>
+        <div class="field"><label>Location</label><input id="campLocation" type="text" placeholder="e.g. Government school, Tambaram" /></div>
+      </div>
+      <div class="form-row">
+        <div class="field"><label>Reports sent to (people)</label><input id="campReports" type="number" min="0" /></div>
+        <div class="field"><label>People attended (optional)</label><input id="campAttended" type="number" min="0" /></div>
+      </div>
+      <div class="field"><label>Notes (optional)</label><input id="campNotes" type="text" /></div>
+      <div class="field"><label>Staff on the camp (they get the achievement)</label><div id="campStaffBox"></div></div>
+      <button class="btn moss" id="campSaveBtn">Save camp</button>
+    </div>
+    <div class="panel">
+      <div class="panel-title">Recent camps</div>
+      <div class="table-wrap"><table class="cust-table">
+        <thead><tr><th>Date</th><th>Location</th><th>Reports sent</th><th>Attended</th><th>Staff / notes</th><th></th></tr></thead>
+        <tbody id="campTableBody"></tbody>
+      </table></div>
+    </div>
+  </div>
+
   <!-- Customers -->
   <div class="tab-panel" id="tab-admin-customers">
     <div class="panel">
@@ -583,7 +599,8 @@
   </div>
 
   <div class="tabs">
-    <button class="tab-btn active" data-tab="tasks">Tasks &amp; Requests <span class="task-badge" id="taskTabBadge" hidden>0</span></button>
+    <button class="tab-btn active" data-tab="dashboard">Dashboard</button>
+    <button class="tab-btn" data-tab="tasks">Tasks &amp; Requests <span class="task-badge" id="taskTabBadge" hidden>0</span></button>
     <button class="tab-btn" data-tab="customer">Customer Registration</button>
     <button class="tab-btn" data-tab="invoice">Invoice Generator</button>
     <button class="tab-btn" data-tab="inventory">Inventory Update</button>
@@ -592,8 +609,13 @@
     <button class="tab-btn" data-tab="accounts">Accounts</button>
   </div>
 
-  <!-- Tasks & Requests (first tab, shown right after check-in) -->
-  <div class="tab-panel active" id="tab-tasks">
+  <!-- Tasks & Requests -->
+  <!-- Dashboard: Lab Town achievements -->
+  <div class="tab-panel active" id="tab-dashboard">
+    <div id="labTownRootEmp"></div>
+  </div>
+
+  <div class="tab-panel" id="tab-tasks">
     <div class="tk-calm">
       <div class="tk-head">
         <div>
@@ -1424,6 +1446,7 @@
 <script src="assets/js/ui/leave-guard.js"></script>
 <script src="assets/js/auth/login.js"></script>
 <script src="assets/js/dashboard/admin-stats.js"></script>
+<script src="assets/js/dashboard/lab-town.js"></script>
 <script src="assets/js/employee/admin-employee-management.js"></script>
 <script src="assets/js/services/admin-services-management.js"></script>
 <script src="assets/js/services/packages.js"></script>
@@ -1458,6 +1481,7 @@
 <script src="assets/js/accounts/csv-export.js"></script>
 <script src="assets/js/accounts/export-all.js"></script>
 <script src="assets/js/accounts/staff-advances.js"></script>
+<script src="assets/js/camps/health-camps.js"></script>
 <script src="assets/js/accounts/category-review.js"></script>
 <script src="assets/js/accounts/expenses.js"></script>
 <script src="assets/js/accounts/closing-check.js"></script>
