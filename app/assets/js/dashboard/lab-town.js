@@ -8,6 +8,8 @@
   //   Camps          = health camps this person was on (or entered)
   //   Inventory      = stock items this person updated
   // Revenue (final totals of invoices this person billed) is shown as a pop-up that settles into the top bar.
+  // Sunday is a leave day: "yesterday" means the previous working day (Monday shows Saturday's work).
+  // On Saturday the daily pop-up is replaced by ONE weekly report pop-up (Monday to Friday).
   // Needs sql/step10_lab_town.sql.
 
   const LT_TARGETS = { newPatients: 6, tally: 6, returning: 3, packages: 3, camps: 2, inventoryDays: 6 };
@@ -17,6 +19,8 @@
   const ltAddDays = (s, n) => { const d = new Date(s + 'T00:00:00Z'); d.setUTCDate(d.getUTCDate() + n); return d.toISOString().slice(0, 10); };
   const ltIstIso = (s) => new Date(s + 'T00:00:00+05:30').toISOString();
   const ltIstDay = (iso) => new Date(iso).toLocaleDateString('en-CA', { timeZone: 'Asia/Kolkata' });
+  const ltDow = (s) => new Date(s + 'T00:00:00Z').getUTCDay();          // 0 = Sunday ... 6 = Saturday
+  const ltDayName = (s) => new Date(s + 'T00:00:00Z').toLocaleDateString('en-IN', { weekday: 'long', timeZone: 'UTC' });
   const ltNum = (v) => parseFloat(v) || 0;
   const ltMoney = (n) => '₹' + Math.round(n).toLocaleString('en-IN');
   const ltSide = (t) => (t === 'employee' ? 'employee' : 'admin');   // admin and boss ids live in the same table
@@ -25,7 +29,11 @@
     const a = acctActor();
     return a && a.created_by_id ? { type: ltSide(a.created_by_type), id: String(a.created_by_id), name: a.created_by_name || '' } : null;
   }
-  const ltIsMe = (me, type, id) => id !== null && id !== undefined && String(id) === me.id && (!type || ltSide(type) === me.type);
+  const ltIsMe = (me, type, id, name) => {
+    if (id !== null && id !== undefined && String(id) !== '') return String(id) === me.id && (!type || ltSide(type) === me.type);
+    // some older rows saved only the person's name
+    return !!(name && me.name && String(name).trim().toLowerCase() === me.name.trim().toLowerCase());
+  };
 
   async function ltPage(build){
     const out = [], size = 1000;
@@ -45,7 +53,11 @@
     let testToday = false;
     try { testToday = localStorage.getItem('labtown_test_today') === '1'; } catch (e) { testToday = false; }
     const T = testToday ? ltAddDays(acctToday(), 1) : acctToday();
-    const Y = ltAddDays(T, -1), W0 = ltAddDays(Y, -6), M0 = ltAddDays(Y, -29);
+    let Y = ltAddDays(T, -1);
+    if (ltDow(Y) === 0) Y = ltAddDays(Y, -1);                  // Sunday is leave: look at Saturday instead
+    const W0 = ltAddDays(Y, -6), M0 = ltAddDays(Y, -29);
+    const weekly = ltDow(T) === 6;                             // Saturday: the weekly report day
+    const monday = ltAddDays(Y, -((ltDow(Y) + 6) % 7));        // Monday of the week that Y belongs to
     const winStart = ltIstIso(W0), winEnd = ltIstIso(T);
     const days = {};
     for (let d = W0; d <= Y; d = ltAddDays(d, 1)) days[d] = { revenue: 0, served: 0, newPatients: 0, returning: 0, packages: [], tally: 0, invItems: new Set() };
@@ -53,7 +65,7 @@
     const take = (res, label) => { if (res.error){ problems.push(label + ': ' + res.error.message); console.warn('Lab Town', label, res.error.message); } return res.data || []; };
 
     const [invRes, custRes, pkgRes, closeRes, invUpdRes, invSnapRes, campRes] = await Promise.all([
-      ltPage(() => sb.from('ledger').select('customerId, invoiceNumber, invoiceDate, invoiceTotal, type, timestamp, created_by_type, created_by_id').gte('invoiceDate', W0).lte('invoiceDate', Y).order('invoiceDate')),
+      ltPage(() => sb.from('ledger').select('customerId, invoiceNumber, invoiceDate, invoiceTotal, type, timestamp, created_by_type, created_by_id, created_by_name').gte('invoiceDate', W0).lte('invoiceDate', Y).order('invoiceDate')),
       ltPage(() => sb.from('customers').select('id, dateAdded, created_by_type, created_by_id').eq('created_by_id', me.id).gte('dateAdded', winStart).lt('dateAdded', winEnd).order('dateAdded')),
       ltPage(() => sb.from('package_sales').select('package_name, sale_date, sold_by_type, sold_by_id').eq('sold_by_id', me.id).gte('sale_date', W0).lte('sale_date', Y).order('sale_date')),
       ltPage(() => sb.from('account_closures').select('closureDate, employeeName, created_by_type, created_by_id').gte('closureDate', W0).lte('closureDate', Y).order('closureDate')),
@@ -66,7 +78,7 @@
     // revenue + patients served (invoices this person billed)
     invoices.forEach(r => {
       const d = days[String(r.invoiceDate).slice(0, 10)];
-      if (d && ltIsMe(me, r.created_by_type, r.created_by_id)){ d.revenue += ltNum(r.invoiceTotal); d.served += 1; }
+      if (d && ltIsMe(me, r.created_by_type, r.created_by_id, r.created_by_name)){ d.revenue += ltNum(r.invoiceTotal); d.served += 1; }
     });
 
     // returning patients: when a patient comes back, the person who billed the PREVIOUS visit gets the credit
@@ -75,7 +87,7 @@
     let prior = [];
     for (let i = 0; i < patientIds.length; i += 60){
       const chunk = patientIds.slice(i, i + 60);
-      const pr = await ltPage(() => sb.from('ledger').select('customerId, invoiceNumber, invoiceDate, type, timestamp, created_by_type, created_by_id').in('customerId', chunk).lt('invoiceDate', W0).order('invoiceDate'));
+      const pr = await ltPage(() => sb.from('ledger').select('customerId, invoiceNumber, invoiceDate, type, timestamp, created_by_type, created_by_id, created_by_name').in('customerId', chunk).lt('invoiceDate', W0).order('invoiceDate'));
       prior = prior.concat(take(pr, 'earlier visits').filter(r => r.type !== 'AMOUNT_IN' && !String(r.invoiceNumber || '').startsWith('CASH-')));
     }
     const visits = {};   // patient -> { date: creator of that day's first invoice }
@@ -84,13 +96,13 @@
       const day = String(r.invoiceDate).slice(0, 10);
       const v = (visits[r.customerId] = visits[r.customerId] || {});
       const stamp = r.timestamp || '';
-      if (!v[day] || stamp < v[day].stamp) v[day] = { stamp, type: r.created_by_type, id: r.created_by_id };
+      if (!v[day] || stamp < v[day].stamp) v[day] = { stamp, type: r.created_by_type, id: r.created_by_id, name: r.created_by_name };
     });
     Object.values(visits).forEach(v => {
       const dates = Object.keys(v).sort();
       for (let i = 1; i < dates.length; i++){
         const prev = v[dates[i - 1]];
-        if (days[dates[i]] && ltIsMe(me, prev.type, prev.id)) days[dates[i]].returning += 1;
+        if (days[dates[i]] && ltIsMe(me, prev.type, prev.id, prev.name)) days[dates[i]].returning += 1;
       }
     });
 
@@ -112,7 +124,7 @@
     const camps = take(campRes, 'camps').filter(c =>
       ltIsMe(me, c.created_by_type, c.created_by_id) || (Array.isArray(c.staff) && c.staff.some(s => ltIsMe(me, s.type, s.id))));
 
-    return { T, Y, W0, days, camps, stock, problems };
+    return { T, Y, W0, days, camps, stock, problems, weekly, monday };
   }
 
   function ltBuildModel(me, raw){
@@ -149,7 +161,20 @@
     ];
     if (raw.camps.length) parts.push(Math.min(1, raw.camps.length / LT_TARGETS.camps));   // only for people who were on camps
     const progress = Math.round(parts.reduce((a, b) => a + b, 0) / parts.length * 100);
-    return { cards, revenue: y.revenue, served: y.served, progress, level1: parts.every(p => p >= 1) };
+    // Monday to Friday summary for the Saturday report (only things that actually happened)
+    const wk = { revenue: 0, bills: 0, newPatients: 0, returning: 0, packages: 0, tally: 0, stockItems: 0, camps: 0, best: null };
+    let bestScore = 0;
+    for (let i = 0; i < 5; i++){
+      const date = ltAddDays(raw.monday, i), d = raw.days[date];
+      if (!d) continue;
+      wk.revenue += d.revenue; wk.bills += d.served; wk.newPatients += d.newPatients; wk.returning += d.returning;
+      wk.packages += d.packages.length; wk.tally += d.tally; wk.stockItems += d.invItems.size;
+      const score = d.revenue || (d.newPatients + d.returning + d.packages.length + d.tally + d.invItems.size);
+      if (score > bestScore){ bestScore = score; wk.best = { date, revenue: d.revenue }; }
+    }
+    wk.camps = raw.camps.filter(c => { const cd = String(c.camp_date).slice(0, 10); return cd >= raw.monday && cd <= ltAddDays(raw.monday, 4); }).length;
+    wk.has = wk.revenue > 0 || wk.bills || wk.newPatients || wk.returning || wk.packages || wk.tally || wk.stockItems || wk.camps;
+    return { cards, revenue: y.revenue, served: y.served, progress, level1: parts.every(p => p >= 1), weekly: wk };
   }
 
   // ---------- celebration effects ----------
@@ -210,6 +235,36 @@
     setTimeout(() => { ov.remove(); chip.classList.add('landed'); }, 4300);
   }
 
+  // ---------- Saturday: one weekly report pop-up (Monday to Friday) ----------
+  function ltWeeklyPop(root, model, name){
+    const w = model.weekly;
+    const first = (name || 'friend').trim().split(/\s+/)[0];
+    const lines = [];
+    if (w.revenue > 0) lines.push(['₹', w.revenue, 'billed by you' + (w.bills ? ' across ' + w.bills + ' bill' + (w.bills === 1 ? '' : 's') : '')]);
+    else if (w.bills) lines.push(['', w.bills, 'bills handled']);
+    if (w.newPatients) lines.push(['', w.newPatients, 'new patients welcomed']);
+    if (w.returning) lines.push(['', w.returning, 'patients came back because of your care']);
+    if (w.packages) lines.push(['', w.packages, 'packages sold']);
+    if (w.tally) lines.push(['', w.tally, 'daily tally entr' + (w.tally === 1 ? 'y' : 'ies')]);
+    if (w.stockItems) lines.push(['', w.stockItems, 'stock items updated']);
+    if (w.camps) lines.push(['', w.camps, 'health camp' + (w.camps === 1 ? '' : 's')]);
+    const ov = document.createElement('div');
+    ov.className = 'lt-pop-overlay';
+    ov.innerHTML = `<div class="lt-pop-card lt-week-card"><small>Your week, ${escapeHtml(first)}</small>
+      <div class="lt-week-title">Monday to Friday</div>
+      <div class="lt-week-list">${lines.map((l, i) => `<div class="lt-week-row"><span class="lt-week-n" data-i="${i}" data-prefix="${l[0]}" data-target="${l[1]}">${l[0]}0</span><span>${escapeHtml(l[2])}</span></div>`).join('')}</div>
+      ${w.best && w.best.revenue > 0 ? `<p class="lt-week-best">⭐ Your best day was <b>${ltDayName(w.best.date)}</b>: ${ltMoney(w.best.revenue)}</p>` : (w.best ? `<p class="lt-week-best">⭐ Your best day was <b>${ltDayName(w.best.date)}</b></p>` : '')}
+      <p>${model.level1 ? '🏆 Level 1 reached this week. We are proud of you!' : 'Thank you for giving us your week. Rest well, you earned it!'}</p>
+      <button class="lt-btn gold" type="button" id="ltWeekClose" style="margin-top:14px;">Thank you ✨</button></div>`;
+    document.body.appendChild(ov);
+    requestAnimationFrame(() => ov.classList.add('on'));
+    setTimeout(() => {
+      ov.querySelectorAll('.lt-week-n').forEach(el => ltCountUp(el, Number(el.dataset.target), el.dataset.prefix, ''));
+      const r = ov.querySelector('.lt-pop-card').getBoundingClientRect(); ltBurst(r.left + r.width / 2, r.top + 60); ltBurst(r.left + r.width * .2, r.top + 120); ltBurst(r.left + r.width * .8, r.top + 120);
+    }, 500);
+    ov.querySelector('#ltWeekClose').addEventListener('click', () => { ov.classList.remove('on'); setTimeout(() => ov.remove(), 500); });
+  }
+
   // ---------- drawing ----------
   function ltRevealCards(root, model){
     ltTimers.forEach(clearTimeout); ltTimers = [];
@@ -225,7 +280,7 @@
     if (fill) ltTimers.push(setTimeout(() => { fill.style.width = model.progress + '%'; if (val) val.textContent = model.progress + '%'; }, 250 + cards.length * 360 + 200));
   }
 
-  function ltRender(root, me, model, animate){
+  function ltRender(root, me, model, animate, mode){
     const first = (me.name || 'friend').trim().split(/\s+/)[0];
     const esc = escapeHtml;
     const cardsHtml = model.cards.map(c => `
@@ -256,7 +311,12 @@
           <button class="lt-btn" type="button" id="ltCelebrate">Celebrate again ✨</button></div>
       </main></div>`;
 
-    const play = (withPop) => { ltRevealCards(root, model); if (withPop) ltRevenuePop(root, model, true); };
+    const play = (withPop) => {
+      ltRevealCards(root, model);
+      if (!withPop) return;
+      if (mode === 'weekly'){ const chip = root.querySelector('#ltRevChip'); if (chip) chip.classList.add('landed'); ltWeeklyPop(root, model, me.name); }
+      else ltRevenuePop(root, model, true);
+    };
     root.querySelector('#ltReplay').addEventListener('click', () => {
       const chip = root.querySelector('#ltRevChip'); if (chip) chip.classList.remove('landed');
       play(true);
@@ -291,9 +351,12 @@
       const model = ltBuildModel(me, raw);
       // the big reveal plays once a day on this device; coming back to the tab later is calm
       const key = 'labtown_seen_' + me.type + '_' + me.id + '_' + raw.T;
-      let seen = false; try { seen = localStorage.getItem(key) === '1'; } catch (e) { seen = false; }
-      ltRender(root, me, model, !seen);
-      try { localStorage.setItem(key, '1'); } catch (e) { /* private mode: replays each visit, harmless */ }
+      const wkKey = 'labtown_week_' + me.type + '_' + me.id + '_' + raw.T;
+      let seen = false, seenWeek = false;
+      try { seen = localStorage.getItem(key) === '1'; seenWeek = localStorage.getItem(wkKey) === '1'; } catch (e) { seen = false; seenWeek = false; }
+      const showWeekly = raw.weekly && model.weekly.has && !seenWeek;     // Saturday: one weekly pop-up instead of the daily one
+      ltRender(root, me, model, showWeekly || !seen, showWeekly ? 'weekly' : 'daily');
+      try { localStorage.setItem(key, '1'); if (showWeekly) localStorage.setItem(wkKey, '1'); } catch (e) { /* private mode: replays each visit, harmless */ }
     } catch (e){
       console.error('Lab Town failed', e);
       root.innerHTML = '<div class="lt-loading">We could not load your day right now. Please refresh.</div>';
