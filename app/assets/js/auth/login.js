@@ -69,7 +69,7 @@
     const reminderDone = fresh ? leaveReminder(wasUnclean, row.name || row.username, false) : Promise.resolve(false);
     showScreen('employee');
     await reminderDone;
-    startIdleWatch();
+    // Employee idle auto-logout disabled.
     await loadOpenSession();
     pwCheckPending();
     taskInitEmployee();
