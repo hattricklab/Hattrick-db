@@ -185,16 +185,3 @@
 
   async function loadCustomers(){ await employeeCustList.load(); }
   async function loadAdminCustomers(){ await adminCustList.load(); }
-
-  document.getElementById('statCustomersCard').addEventListener('click', () => {
-    document.querySelector('#adminWrap .tab-btn[data-tab="admin-customers"]').click();
-  });
-  document.getElementById('statEmployeesCard').addEventListener('click', () => {
-    document.querySelector('#adminWrap .tab-btn[data-tab="admin-employees"]').click();
-  });
-  document.getElementById('statServicesCard').addEventListener('click', () => {
-    document.querySelector('#adminWrap .tab-btn[data-tab="admin-services"]').click();
-  });
-  document.getElementById('statAccountsCard').addEventListener('click', () => {
-    document.querySelector('#adminWrap .tab-btn[data-tab="admin-accounts"]').click();
-  });
