@@ -224,18 +224,20 @@
     attSession = res.session;
     attAfterSessionChange();
 
-    if (!attSession){
-      attShowGate('checkin');
+       if (!attSession){
+      if (actor.kind === 'employee'){
+        const result = await attPunchIn();
+
+        if (!result.ok){
+          attShowGate('error', ATT_SAVE_FAIL);
+        }
+      } else {
+        attShowGate('checkin');
+      }
     } else if (Date.now() - new Date(attSession.check_in).getTime() > ATT_STALE_MS){
       attShowGate('stale');
     } else if (attSession.idle_logout_at){
       attShowGate('notice');
-    }
-
-    attWatchHandle = setInterval(attWatchTick, 30 * 1000);
-    if (actor.kind === 'admin'){
-      attClockHandle = setInterval(attRenderAdminWidget, 1000);
-      attStartDashRefresh();
     }
   }
 
