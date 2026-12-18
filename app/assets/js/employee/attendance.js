@@ -1,6 +1,8 @@
 
-// ---------- Attendance: automatic check-in, heartbeat, admin overview ----------
-// Works for employees (checkins.employee_id) and admins (checkins.admin_id).
+// ---------- Attendance: auto check-in, heartbeat, admin timer, dashboard ----------
+// Employees use checkins.employee_id.
+// Admins use checkins.admin_id.
+// Boss has no attendance.
 
 const ATT_STALE_MS = 14 * 3600 * 1000;
 const ATT_LIMIT_MS = 4 * 3600 * 1000;
@@ -8,12 +10,14 @@ const ATT_SNOOZE_MS = 30 * 60 * 1000;
 const ATT_HEARTBEAT_MS = 5 * 60 * 1000;
 const ATT_OFFLINE_MS = 10 * 60 * 1000;
 const ATT_DASH_REFRESH_MS = 60 * 1000;
+const ATT_CLOCK_REFRESH_MS = 1000;
 
 let attActor = null;
 let attSession = null;
 let attGateMode = null;
 let attGateActions = { primary: null, secondary: null };
 let attNextReminderAt = 0;
+
 let attHeartbeatHandle = null;
 let attWatchHandle = null;
 let attDashHandle = null;
@@ -25,6 +29,18 @@ const attGateText = document.getElementById('attGateText');
 const attGatePrimary = document.getElementById('attGatePrimary');
 const attGateSecondary = document.getElementById('attGateSecondary');
 const attGateMsg = document.getElementById('attGateMsg');
+
+const admStatusTag = document.getElementById('admStatusTag');
+const admStatusText = document.getElementById('admStatusText');
+const admTimer = document.getElementById('admTimer');
+const admPunchBtn = document.getElementById('admPunchBtn');
+
+const ATT_SESSION_COLS = 'id, check_in, last_seen, idle_logout_at';
+
+const ATT_SAVE_FAIL =
+  'Could not save. Check your connection and try again.';
+
+// ---------- Formatting ----------
 
 function attFmtTime(v) {
   return new Date(v).toLocaleTimeString('en-US', {
@@ -47,12 +63,11 @@ function attActorCol() {
   return attActor.kind === 'admin' ? 'admin_id' : 'employee_id';
 }
 
-const ATT_SESSION_COLS = 'id, check_in, last_seen, idle_logout_at';
-
-// ----- Database operations -----
+// ---------- Database operations ----------
 
 async function attFetchOpenSession() {
-  const { data, error } = await sb.from('checkins')
+  const { data, error } = await sb
+    .from('checkins')
     .select(ATT_SESSION_COLS)
     .eq(attActorCol(), attActor.id)
     .is('check_out', null)
@@ -62,11 +77,15 @@ async function attFetchOpenSession() {
   if (error) return { error };
 
   return {
-    session: (data && data.length) ? data[0] : null
+    session: data && data.length ? data[0] : null
   };
 }
 
 async function attPunchIn() {
+  if (!attActor) {
+    return { ok: false };
+  }
+
   const nowIso = new Date().toISOString();
 
   const row = {
@@ -77,12 +96,14 @@ async function attPunchIn() {
 
   row[attActorCol()] = attActor.id;
 
-  const { data, error } = await sb.from('checkins')
+  const { data, error } = await sb
+    .from('checkins')
     .insert(row)
     .select(ATT_SESSION_COLS)
     .single();
 
   if (error || !data) {
+    console.error('Attendance check-in failed:', error);
     return { ok: false, error };
   }
 
@@ -93,7 +114,9 @@ async function attPunchIn() {
 }
 
 async function attPunchOut() {
-  if (!attSession) return { ok: false };
+  if (!attSession) {
+    return { ok: false };
+  }
 
   const out = new Date();
 
@@ -101,7 +124,8 @@ async function attPunchOut() {
     (out.getTime() - new Date(attSession.check_in).getTime()) / 1000
   );
 
-  const { error } = await sb.from('checkins')
+  const { error } = await sb
+    .from('checkins')
     .update({
       check_out: out.toISOString(),
       duration_seconds: durationSec,
@@ -110,7 +134,10 @@ async function attPunchOut() {
     })
     .eq('id', attSession.id);
 
-  if (error) return { ok: false, error };
+  if (error) {
+    console.error('Attendance check-out failed:', error);
+    return { ok: false, error };
+  }
 
   attSession = null;
   attAfterSessionChange();
@@ -119,10 +146,13 @@ async function attPunchOut() {
   return { ok: true };
 }
 
-// Checking out ends the day.
+// ---------- Checkout ----------
+
 function attLogoutAfterCheckout() {
-  if (!attActor ||
-      (attActor.kind !== 'employee' && attActor.kind !== 'admin')) {
+  if (
+    !attActor ||
+    (attActor.kind !== 'employee' && attActor.kind !== 'admin')
+  ) {
     return;
   }
 
@@ -133,8 +163,13 @@ function attLogoutAfterCheckout() {
   }, 1500);
 }
 
-// Close an old session at the last time we saw the person active.
+// ---------- Close previous attendance ----------
+
 async function attCloseStale() {
+  if (!attSession) {
+    return { ok: false };
+  }
+
   const ci = new Date(attSession.check_in).getTime();
 
   const ls = attSession.last_seen
@@ -147,7 +182,8 @@ async function attCloseStale() {
     (closeAt.getTime() - ci) / 1000
   );
 
-  const { error } = await sb.from('checkins')
+  const { error } = await sb
+    .from('checkins')
     .update({
       check_out: closeAt.toISOString(),
       duration_seconds: durationSec,
@@ -156,44 +192,54 @@ async function attCloseStale() {
     })
     .eq('id', attSession.id);
 
-  if (error) return { ok: false, error };
+  if (error) {
+    console.error('Could not close previous attendance:', error);
+    return { ok: false, error };
+  }
 
   attSession = null;
 
   return { ok: true };
 }
 
-// Update last_seen every 5 minutes.
+// ---------- Heartbeat ----------
+
 async function attHeartbeat() {
   if (!attSession) return;
 
   try {
-    await sb.from('checkins')
+    const { error } = await sb
+      .from('checkins')
       .update({
         last_seen: new Date().toISOString()
       })
       .eq('id', attSession.id);
+
+    if (error) {
+      console.error('Attendance heartbeat failed:', error);
+    }
   } catch (e) {
-    // Ignore temporary heartbeat errors.
+    console.error('Attendance heartbeat error:', e);
   }
 }
 
-// Called by login.js before an idle auto-logout.
+// Called by login.js before idle logout.
 async function attMarkIdleLogout() {
   if (!attSession) return;
 
   try {
-    await sb.from('checkins')
+    await sb
+      .from('checkins')
       .update({
         idle_logout_at: new Date().toISOString()
       })
       .eq('id', attSession.id);
   } catch (e) {
-    // Ignore temporary errors.
+    console.error('Could not mark idle logout:', e);
   }
 }
 
-// ----- Gate overlay -----
+// ---------- Attendance gate ----------
 
 function attShowGate(mode, extra) {
   attGateMode = mode;
@@ -216,7 +262,7 @@ function attShowGate(mode, extra) {
   } else if (mode === 'stale') {
     cfg = {
       title: "You didn't check out last time",
-      text: `Your check-in on ${attFmtDateTime(attSession.check_in)} was never closed. It will be marked "forgot to check out" and you will check in fresh now.`,
+      text: `Your previous check-in was not closed. It will be marked as forgot to check out and a fresh check-in will be created.`,
       p: ['Mark it & Check In', attGateStale],
       s: ['Log out', attGateLogout]
     };
@@ -232,7 +278,7 @@ function attShowGate(mode, extra) {
   } else if (mode === 'reminder') {
     cfg = {
       title: 'Time to check out?',
-      text: `You have been checked in for ${attFmtDur(elapsed)}. Please check out when you finish your shift.`,
+      text: `You have been checked in for ${attFmtDur(elapsed)}.`,
       p: ['Check out now', attGateCheckOut],
       s: ['Remind me in 30 min', attGateSnooze]
     };
@@ -282,6 +328,7 @@ function attHideGate() {
   const previousMode = attGateMode;
 
   attGateMode = null;
+
   attGateActions = {
     primary: null,
     secondary: null
@@ -309,7 +356,9 @@ async function attRunGate(which) {
   try {
     await fn();
   } catch (e) {
-    attGateMsg.textContent = 'Something went wrong. Please try again.';
+    console.error('Attendance gate action failed:', e);
+    attGateMsg.textContent =
+      'Something went wrong. Please try again.';
   }
 
   if (attGateMode) {
@@ -326,7 +375,7 @@ attGateSecondary.addEventListener('click', () => {
   attRunGate('secondary');
 });
 
-const ATT_SAVE_FAIL = 'Could not save. Check your connection and try again.';
+// ---------- Gate actions ----------
 
 async function attGateCheckIn() {
   const r = await attPunchIn();
@@ -359,7 +408,8 @@ async function attGateStale() {
 }
 
 async function attGateNotice() {
-  const { error } = await sb.from('checkins')
+  const { error } = await sb
+    .from('checkins')
     .update({
       idle_logout_at: null
     })
@@ -379,7 +429,6 @@ async function attGateCheckOut() {
 
   if (!r.ok) {
     attGateMsg.textContent = ATT_SAVE_FAIL;
-    return;
   }
 }
 
@@ -396,7 +445,66 @@ async function attGateLogout() {
   await doLogout();
 }
 
-// ----- Session lifecycle -----
+// ---------- Admin timer ----------
+
+function attRenderAdminWidget() {
+  if (!admTimer || !admStatusTag || !admStatusText || !admPunchBtn) {
+    return;
+  }
+
+  if (attSession) {
+    const elapsed =
+      Date.now() - new Date(attSession.check_in).getTime();
+
+    admTimer.textContent = formatElapsed(elapsed);
+    admTimer.classList.remove('idle');
+
+    admStatusTag.classList.add('active');
+    admStatusText.textContent = 'On shift';
+
+    admPunchBtn.textContent = 'Check Out';
+    admPunchBtn.className = 'punch-btn out';
+
+  } else {
+    admTimer.textContent = '00:00:00';
+    admTimer.classList.add('idle');
+
+    admStatusTag.classList.remove('active');
+    admStatusText.textContent = 'Off shift';
+
+    admPunchBtn.textContent = 'Check In';
+    admPunchBtn.className = 'punch-btn in';
+  }
+}
+
+function attStartAdminClock() {
+  if (attClockHandle) {
+    clearInterval(attClockHandle);
+    attClockHandle = null;
+  }
+
+  if (!attActor || attActor.kind !== 'admin' || !attSession) {
+    attRenderAdminWidget();
+    return;
+  }
+
+  attRenderAdminWidget();
+
+  attClockHandle = setInterval(() => {
+    if (
+      attActor &&
+      attActor.kind === 'admin' &&
+      attSession
+    ) {
+      attRenderAdminWidget();
+    } else {
+      clearInterval(attClockHandle);
+      attClockHandle = null;
+    }
+  }, ATT_CLOCK_REFRESH_MS);
+}
+
+// ---------- Session lifecycle ----------
 
 function attAfterSessionChange() {
   if (attActor && attActor.kind === 'employee') {
@@ -405,12 +513,12 @@ function attAfterSessionChange() {
     try {
       renderTimer();
     } catch (e) {
-      // Employee screen may not be ready yet.
+      // Employee screen may not be ready.
     }
   }
 
   if (attActor && attActor.kind === 'admin') {
-    attRenderAdminWidget();
+    attStartAdminClock();
     attLoadDashboard();
   }
 
@@ -429,35 +537,19 @@ function attAfterSessionChange() {
   attNextReminderAt = 0;
 }
 
-// Reminder function retained, but no reminder timer is started.
+// No checkout reminder timer is started.
 function attWatchTick() {
-  if (
-    !attActor ||
-    !attSession ||
-    attActor.kind !== 'employee' ||
-    attGateMode
-  ) {
-    return;
-  }
-
-  const elapsed =
-    Date.now() - new Date(attSession.check_in).getTime();
-
-  if (
-    elapsed >= ATT_LIMIT_MS &&
-    Date.now() >= attNextReminderAt
-  ) {
-    attShowGate('reminder');
-  }
+  return;
 }
 
-// ----- Main attendance initialization -----
+// ---------- Main attendance initialization ----------
 
 async function attInit(actor) {
   attStop();
+
   attActor = actor;
 
-  // Boss has no attendance rules.
+  // Boss does not have attendance.
   if (actor.kind === 'boss') {
     const wrap = document.getElementById('admClockWrap');
 
@@ -474,15 +566,15 @@ async function attInit(actor) {
   const res = await attFetchOpenSession();
 
   if (res.error) {
-    attShowGate('error');
+    attShowGate('error', ATT_SAVE_FAIL);
     return;
   }
 
   attSession = res.session;
+
   attAfterSessionChange();
 
-  // No open attendance row:
-  // Employee AND Admin both auto check-in after successful login.
+  // No open row: Employee and Admin both auto check-in.
   if (!attSession) {
     const result = await attPunchIn();
 
@@ -493,7 +585,7 @@ async function attInit(actor) {
     return;
   }
 
-  // Calculate gap from last heartbeat, not from check-in time.
+  // Calculate gap from last_seen, not check_in.
   const lastSeen = new Date(
     attSession.last_seen || attSession.check_in
   ).getTime();
@@ -505,8 +597,7 @@ async function attInit(actor) {
 
   const gap = Math.max(0, Date.now() - lastSeen);
 
-  // More than 4 hours:
-  // Close old attendance and require a fresh login.
+  // More than 4 hours: close old row and require login again.
   if (gap > ATT_LIMIT_MS) {
     const closed = await attCloseStale();
 
@@ -516,14 +607,14 @@ async function attInit(actor) {
     }
 
     attAfterSessionChange();
-    await doLogout();
 
+    await doLogout();
     return;
   }
 
   // More than 30 minutes and up to 4 hours:
-  // Close old row at last_seen and create a fresh row automatically.
-  else if (gap > ATT_SNOOZE_MS) {
+  // close old row and create a new attendance row automatically.
+  if (gap > ATT_SNOOZE_MS) {
     const closed = await attCloseStale();
 
     if (!closed.ok) {
@@ -543,16 +634,19 @@ async function attInit(actor) {
     return;
   }
 
-  // 30 minutes or less:
-  // Continue the same attendance row.
-  else if (attSession.idle_logout_at) {
+  // 30 minutes or less: continue the existing row.
+  if (attSession.idle_logout_at) {
     attShowGate('notice');
   }
 }
 
-// ----- Admin dashboard refresh -----
+// ---------- Dashboard refresh ----------
 
 function attStartDashRefresh() {
+  if (attDashHandle) {
+    clearInterval(attDashHandle);
+  }
+
   attDashHandle = setInterval(() => {
     const panel = document.getElementById('tab-admin-dashboard');
 
@@ -561,6 +655,8 @@ function attStartDashRefresh() {
     }
   }, ATT_DASH_REFRESH_MS);
 }
+
+// ---------- Stop attendance timers ----------
 
 function attStop() {
   [
@@ -583,56 +679,45 @@ function attStop() {
   attSession = null;
 }
 
+// Update heartbeat when user returns to the tab.
 document.addEventListener('visibilitychange', () => {
   if (!document.hidden) {
     attHeartbeat();
   }
 });
 
-// ----- Admin: own check-in widget -----
+// ---------- Admin manual Check In / Check Out button ----------
 
-const admStatusTag = document.getElementById('admStatusTag');
-const admStatusText = document.getElementById('admStatusText');
-const admTimer = document.getElementById('admTimer');
-const admPunchBtn = document.getElementById('admPunchBtn');
+if (admPunchBtn) {
+  admPunchBtn.addEventListener('click', async () => {
+    admPunchBtn.disabled = true;
 
-function attRenderAdminWidget() {
-  if (attSession) {
-    admTimer.textContent = formatElapsed(
-      Date.now() - new Date(attSession.check_in).getTime()
-    );
+    try {
+      if (!attSession) {
+        const result = await attPunchIn();
 
-    admTimer.classList.remove('idle');
-    admStatusTag.classList.add('active');
-    admStatusText.textContent = 'On shift';
+        if (!result.ok) {
+          alert(ATT_SAVE_FAIL);
+        }
+      } else {
+        const result = await attPunchOut();
 
-    admPunchBtn.textContent = 'Check Out';
-    admPunchBtn.className = 'punch-btn out';
+        if (!result.ok) {
+          alert(ATT_SAVE_FAIL);
+        }
+      }
+    } catch (e) {
+      console.error('Admin attendance button error:', e);
+      alert(ATT_SAVE_FAIL);
+    }
 
-  } else {
-    admTimer.textContent = '00:00:00';
-    admTimer.classList.add('idle');
-    admStatusTag.classList.remove('active');
-    admStatusText.textContent = 'Off shift';
-
-    admPunchBtn.textContent = 'Check In';
-    admPunchBtn.className = 'punch-btn in';
-  }
+    if (admPunchBtn) {
+      admPunchBtn.disabled = false;
+    }
+  });
 }
 
-admPunchBtn.addEventListener('click', async () => {
-  admPunchBtn.disabled = true;
-
-  if (!attSession) {
-    await attPunchIn();
-  } else {
-    await attPunchOut();
-  }
-
-  admPunchBtn.disabled = false;
-});
-
-// ----- Admin: dashboard "on shift now" card -----
+// ---------- Admin dashboard: leave information ----------
 
 async function attLeaveLine() {
   try {
@@ -661,12 +746,15 @@ async function attLeaveLine() {
   }
 }
 
+// ---------- Admin dashboard: on shift now ----------
+
 async function attLoadDashboard() {
   const body = document.getElementById('attDashBody');
 
   if (!body) return;
 
-  const { data, error } = await sb.from('checkins')
+  const { data, error } = await sb
+    .from('checkins')
     .select(
       'id, check_in, last_seen, idle_logout_at, actor_name, employee_id, admin_id, employees(name, username)'
     )
@@ -732,7 +820,9 @@ async function attLoadDashboard() {
     }
 
     if (r.idle_logout_at) {
-      notes.push(`Idle logout at ${attFmtTime(r.idle_logout_at)}`);
+      notes.push(
+        `Idle logout at ${attFmtTime(r.idle_logout_at)}`
+      );
     }
 
     return {
@@ -768,6 +858,8 @@ async function attLoadDashboard() {
     </div>
   `).join('');
 }
+
+// ---------- Dashboard refresh button ----------
 
 const attDashRefreshBtn =
   document.getElementById('attDashRefresh');
