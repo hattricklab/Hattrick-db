@@ -66,3 +66,10 @@
 @media(max-width:950px){.lt-grid{grid-template-columns:repeat(2,minmax(0,1fr))}}
 @media(max-width:650px){.lt-hud{padding:10px}.lt-dashboard{padding:13px 10px;border-radius:19px}.lt-headline{font-size:22px}.lt-grid{gap:9px}.lt-card{padding:12px;min-height:120px}.lt-card .lt-num{font-size:26px}.lt-pop-card{padding:26px 24px}}
 @media(prefers-reduced-motion:reduce){.lt-root *,.lt-root *:before,.lt-root *:after,.lt-pop-overlay,.lt-pop-card{animation-duration:.01ms!important;transition-duration:.01ms!important}}
+/* Saturday weekly report pop-up */
+.lt-week-card{min-width:min(420px,88vw)}
+.lt-week-title{font-size:22px;font-weight:900;color:#7a4d0a;margin:6px 0 14px}
+.lt-week-list{display:flex;flex-direction:column;gap:9px;text-align:left;margin:0 auto 12px;max-width:340px}
+.lt-week-row{display:flex;align-items:baseline;gap:12px;font-size:14px;color:#5b430e}
+.lt-week-n{min-width:96px;text-align:right;font-size:24px;font-weight:900;color:#7a4d0a;font-variant-numeric:tabular-nums}
+.lt-week-best{margin:6px 0 10px!important;font-size:14px}
