@@ -124,7 +124,7 @@
     const camps = take(campRes, 'camps').filter(c =>
       ltIsMe(me, c.created_by_type, c.created_by_id) || (Array.isArray(c.staff) && c.staff.some(s => ltIsMe(me, s.type, s.id))));
 
-    return { T, Y, W0, days, camps, stock, problems, weekly, monday };
+    return { T, Y, W0, days, camps, stock, problems, weekly, monday, test: testToday };
   }
 
   function ltBuildModel(me, raw){
@@ -174,7 +174,7 @@
     }
     wk.camps = raw.camps.filter(c => { const cd = String(c.camp_date).slice(0, 10); return cd >= raw.monday && cd <= ltAddDays(raw.monday, 4); }).length;
     wk.has = wk.revenue > 0 || wk.bills || wk.newPatients || wk.returning || wk.packages || wk.tally || wk.stockItems || wk.camps;
-    return { cards, revenue: y.revenue, served: y.served, progress, level1: parts.every(p => p >= 1), weekly: wk };
+    return { cards, revenue: y.revenue, served: y.served, progress, level1: parts.every(p => p >= 1), weekly: wk, test: !!raw.test };
   }
 
   // ---------- celebration effects ----------
@@ -292,6 +292,7 @@
     root.innerHTML = `<div class="lt-root">
       <header class="lt-hud"><div class="lt-hudLeft">
         ${model.level1 ? '<div class="lt-level">LV <span>1</span> • <span>Lab Town</span></div>' : '<div class="lt-brand">Lab Town</div>'}
+        ${model.test ? '<div class="lt-brand" style="border-color:#f2ce72;color:#f2ce72;">TEST MODE</div>' : ''}
         <button class="lt-btn gold" type="button" id="ltReplay">↻ Replay</button></div>
         ${model.revenue > 0 ? `<div class="lt-point" id="ltRevChip"><small>YESTERDAY YOU BROUGHT IN</small><strong>${ltMoney(model.revenue)}</strong></div>` : ''}
       </header>
@@ -353,10 +354,11 @@
       const key = 'labtown_seen_' + me.type + '_' + me.id + '_' + raw.T;
       const wkKey = 'labtown_week_' + me.type + '_' + me.id + '_' + raw.T;
       let seen = false, seenWeek = false;
-      try { seen = localStorage.getItem(key) === '1'; seenWeek = localStorage.getItem(wkKey) === '1'; } catch (e) { seen = false; seenWeek = false; }
+      // preview (test) mode never touches the real "already shown today" flags
+      if (!raw.test){ try { seen = localStorage.getItem(key) === '1'; seenWeek = localStorage.getItem(wkKey) === '1'; } catch (e) { seen = false; seenWeek = false; } }
       const showWeekly = raw.weekly && model.weekly.has && !seenWeek;     // Saturday: one weekly pop-up instead of the daily one
       ltRender(root, me, model, showWeekly || !seen, showWeekly ? 'weekly' : 'daily');
-      try { localStorage.setItem(key, '1'); if (showWeekly) localStorage.setItem(wkKey, '1'); } catch (e) { /* private mode: replays each visit, harmless */ }
+      if (!raw.test){ try { localStorage.setItem(key, '1'); if (showWeekly) localStorage.setItem(wkKey, '1'); } catch (e) { /* private mode: replays each visit, harmless */ } }
     } catch (e){
       console.error('Lab Town failed', e);
       root.innerHTML = '<div class="lt-loading">We could not load your day right now. Please refresh.</div>';
