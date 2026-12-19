@@ -130,23 +130,28 @@
   function ltBuildModel(me, raw){
     const y = raw.days[raw.Y];
     const campsY = raw.camps.filter(c => String(c.camp_date).slice(0, 10) === raw.Y);
-    const cards = [];
-    if (y.newPatients) cards.push({ icon: '↗', label: 'New patients', n: y.newPatients, text: 'welcomed into our lab family' });
-    if (y.tally) cards.push({ icon: '✓', label: 'Daily tally', n: 1, text: 'Cash and account balance entered with care' });
-    if (y.returning) cards.push({ icon: '✦', label: 'Returning patients', n: y.returning, text: 'Welcome back! They returned because of your care', golden: true, suffix: ' ✨' });
-    if (y.packages.length){
-      const names = [...new Set(y.packages)];
-      cards.push({ icon: '✚', label: 'Packages sold', n: y.packages.length, text: names.slice(0, 2).join(', ') + (names.length > 2 ? ' and more' : '') });
-    }
-    if (campsY.length){
-      const c = campsY[0];
-      cards.push({ icon: '⌂', label: 'Health camps', n: campsY.length, text: 'Camp at ' + c.location, extra: c.reports_sent ? c.reports_sent + ' reports sent to people' : '' });
-    }
-    if (y.invItems.size){
-      const share = raw.stock.total ? Math.round(raw.stock.mine / raw.stock.total * 100) : 0;
-      cards.push({ icon: '▤', label: 'Inventory', n: y.invItems.size, text: 'stock items updated',
-        extra: raw.stock.mine ? 'You keep ' + share + '% of the company stock report up to date' : '' });
-    }
+    // one builder for both views: yesterday's cards and the Saturday Monday-Friday cards
+    const makeCards = (d, campsList) => {
+      const cards = [];
+      if (d.newPatients) cards.push({ icon: '↗', label: 'New patients', n: d.newPatients, text: 'welcomed into our lab family' });
+      if (d.tally) cards.push({ icon: '✓', label: 'Daily tally', n: d.tally, text: 'Cash and account balance entered with care' });
+      if (d.returning) cards.push({ icon: '✦', label: 'Returning patients', n: d.returning, text: 'Welcome back! They returned because of your care', golden: true, suffix: ' ✨' });
+      if (d.packages.length){
+        const names = [...new Set(d.packages)];
+        cards.push({ icon: '✚', label: 'Packages sold', n: d.packages.length, text: names.slice(0, 2).join(', ') + (names.length > 2 ? ' and more' : '') });
+      }
+      if (campsList.length){
+        const c = campsList[0];
+        cards.push({ icon: '⌂', label: 'Health camps', n: campsList.length, text: 'Camp at ' + c.location, extra: c.reports_sent ? c.reports_sent + ' reports sent to people' : '' });
+      }
+      if (d.inv){
+        const share = raw.stock.total ? Math.round(raw.stock.mine / raw.stock.total * 100) : 0;
+        cards.push({ icon: '▤', label: 'Inventory', n: d.inv, text: 'stock items updated',
+          extra: raw.stock.mine ? 'You keep ' + share + '% of the company stock report up to date' : '' });
+      }
+      return cards;
+    };
+    const cards = makeCards({ newPatients: y.newPatients, tally: y.tally, returning: y.returning, packages: y.packages, inv: y.invItems.size }, campsY);
 
     // progress: the last 7 days towards Level 1 (a gentle bar, nothing shown about what is left)
     const week = { newPatients: 0, tally: 0, returning: 0, packages: 0, invDays: 0 };
@@ -164,17 +169,21 @@
     // Monday to Friday summary for the Saturday report (only things that actually happened)
     const wk = { revenue: 0, bills: 0, newPatients: 0, returning: 0, packages: 0, tally: 0, stockItems: 0, camps: 0, best: null };
     let bestScore = 0;
+    const wkPkgNames = [];
     for (let i = 0; i < 5; i++){
       const date = ltAddDays(raw.monday, i), d = raw.days[date];
       if (!d) continue;
       wk.revenue += d.revenue; wk.bills += d.served; wk.newPatients += d.newPatients; wk.returning += d.returning;
-      wk.packages += d.packages.length; wk.tally += d.tally; wk.stockItems += d.invItems.size;
+      wk.packages += d.packages.length; wkPkgNames.push(...d.packages); wk.tally += d.tally; wk.stockItems += d.invItems.size;
       const score = d.revenue || (d.newPatients + d.returning + d.packages.length + d.tally + d.invItems.size);
       if (score > bestScore){ bestScore = score; wk.best = { date, revenue: d.revenue }; }
     }
-    wk.camps = raw.camps.filter(c => { const cd = String(c.camp_date).slice(0, 10); return cd >= raw.monday && cd <= ltAddDays(raw.monday, 4); }).length;
+    const wkCamps = raw.camps.filter(c => { const cd = String(c.camp_date).slice(0, 10); return cd >= raw.monday && cd <= ltAddDays(raw.monday, 4); });
+    wk.camps = wkCamps.length;
     wk.has = wk.revenue > 0 || wk.bills || wk.newPatients || wk.returning || wk.packages || wk.tally || wk.stockItems || wk.camps;
-    return { cards, revenue: y.revenue, served: y.served, progress, level1: parts.every(p => p >= 1), weekly: wk, test: !!raw.test };
+    const weekView = { revenue: wk.revenue, served: wk.bills,
+      cards: makeCards({ newPatients: wk.newPatients, tally: wk.tally, returning: wk.returning, packages: wkPkgNames, inv: wk.stockItems }, wkCamps) };
+    return { cards, revenue: y.revenue, served: y.served, weekView, progress, level1: parts.every(p => p >= 1), weekly: wk, test: !!raw.test };
   }
 
   // ---------- celebration effects ----------
@@ -198,8 +207,8 @@
     ltPapers = ltPapers.filter(p => p.life > 0 && p.y < innerHeight + 30);
     if (ltBalloons.length || ltPapers.length) ltRaf = requestAnimationFrame(ltFrame); else ltRaf = null;
   }
-  function ltCountUp(el, target, prefix, suffix){
-    const start = performance.now(), dur = 850;
+  function ltCountUp(el, target, prefix, suffix, ms){
+    const start = performance.now(), dur = ms || 850;
     const fmt = (v) => prefix + (prefix === '₹' ? Math.round(v).toLocaleString('en-IN') : Math.round(v)) + suffix;
     const tick = (now) => { const p = Math.min(1, (now - start) / dur), e = 1 - Math.pow(1 - p, 3); el.textContent = fmt(target * e); if (p < 1) requestAnimationFrame(tick); else el.textContent = fmt(target); };
     requestAnimationFrame(tick);
@@ -210,63 +219,41 @@
     t.textContent = msg; t.classList.add('show'); setTimeout(() => t.classList.remove('show'), 2300);
   }
 
-  // ---------- revenue pop-up: opens in the middle, then settles into its place in the top bar ----------
-  function ltRevenuePop(root, model, first){
+  // ---------- big revenue pop-up (daily = yesterday, Saturday = Monday to Friday) ----------
+  // Opens in the middle, counts up with balloons, settles into the top-bar chip, then done() reveals the cards.
+  function ltRevenuePop(root, v, mode, done){
     const chip = root.querySelector('#ltRevChip');
-    if (!chip || model.revenue <= 0) return;
     const reduce = window.matchMedia && window.matchMedia('(prefers-reduced-motion: reduce)').matches;
-    if (reduce){ chip.classList.add('landed'); return; }
+    if (reduce || v.revenue <= 0){ if (chip) chip.classList.add('landed'); done(); return; }
+    const weekly = mode === 'weekly';
     const ov = document.createElement('div');
     ov.className = 'lt-pop-overlay';
-    ov.innerHTML = `<div class="lt-pop-card"><small>Yesterday you brought in</small><div class="lt-pop-num">₹0</div>
-      <p>${model.served ? 'from <b>' + model.served + '</b> patient bill' + (model.served === 1 ? '' : 's') + ' you handled. ' : ''}Thank you for caring for every patient!</p></div>`;
+    ov.innerHTML = `<div class="lt-pop-card lt-rev-big"><div class="lt-rays"></div>
+      <span class="lt-spark s1">✦</span><span class="lt-spark s2">✦</span><span class="lt-spark s3">✦</span><span class="lt-spark s4">✦</span>
+      <small>${weekly ? 'This week, Monday to Friday, you brought in' : 'Yesterday you brought in'}</small>
+      <div class="lt-pop-num">₹0</div>
+      <p>${v.served ? 'from <b>' + v.served + '</b> patient bill' + (v.served === 1 ? '' : 's') + ' you handled. ' : ''}Thank you for caring for every patient!</p></div>`;
     document.body.appendChild(ov);
     requestAnimationFrame(() => ov.classList.add('on'));
     const card = ov.querySelector('.lt-pop-card'), num = ov.querySelector('.lt-pop-num');
-    setTimeout(() => { ltCountUp(num, model.revenue, '₹', ''); const r = card.getBoundingClientRect(); ltBurst(r.left + r.width / 2, r.top + r.height / 3); }, 450);
+    const burst = (fx, fy) => { const r = card.getBoundingClientRect(); ltBurst(r.left + r.width * fx, r.top + r.height * fy); };
+    setTimeout(() => { ltCountUp(num, v.revenue, '₹', '', 1700); burst(.5, .3); }, 450);
+    setTimeout(() => { burst(.2, .5); burst(.8, .5); }, 1300);
+    setTimeout(() => { burst(.5, .2); burst(.3, .7); burst(.7, .7); }, 2200);
     setTimeout(() => {                                   // fly to the top-bar chip
-      const from = card.getBoundingClientRect(), to = chip.getBoundingClientRect();
+      const from = card.getBoundingClientRect(), to = chip ? chip.getBoundingClientRect() : from;
       const dx = (to.left + to.width / 2) - (from.left + from.width / 2), dy = (to.top + to.height / 2) - (from.top + from.height / 2);
       card.style.transition = 'transform .9s cubic-bezier(.5,0,.2,1), opacity .9s';
-      card.style.transform = `translate(${dx}px, ${dy}px) scale(${Math.max(.15, to.width / from.width)})`;
-      card.style.opacity = '.0';
+      card.style.transform = `translate(${dx}px, ${dy}px) scale(${Math.max(.12, to.width / from.width)})`;
+      card.style.opacity = '0';
       ov.style.transition = 'opacity .9s'; ov.style.opacity = '0';
-    }, 3300);
-    setTimeout(() => { ov.remove(); chip.classList.add('landed'); }, 4300);
-  }
-
-  // ---------- Saturday: one weekly report pop-up (Monday to Friday) ----------
-  function ltWeeklyPop(root, model, name){
-    const w = model.weekly;
-    const first = (name || 'friend').trim().split(/\s+/)[0];
-    const lines = [];
-    if (w.revenue > 0) lines.push(['₹', w.revenue, 'billed by you' + (w.bills ? ' across ' + w.bills + ' bill' + (w.bills === 1 ? '' : 's') : '')]);
-    else if (w.bills) lines.push(['', w.bills, 'bills handled']);
-    if (w.newPatients) lines.push(['', w.newPatients, 'new patients welcomed']);
-    if (w.returning) lines.push(['', w.returning, 'patients came back because of your care']);
-    if (w.packages) lines.push(['', w.packages, 'packages sold']);
-    if (w.tally) lines.push(['', w.tally, 'daily tally entr' + (w.tally === 1 ? 'y' : 'ies')]);
-    if (w.stockItems) lines.push(['', w.stockItems, 'stock items updated']);
-    if (w.camps) lines.push(['', w.camps, 'health camp' + (w.camps === 1 ? '' : 's')]);
-    const ov = document.createElement('div');
-    ov.className = 'lt-pop-overlay';
-    ov.innerHTML = `<div class="lt-pop-card lt-week-card"><small>Your week, ${escapeHtml(first)}</small>
-      <div class="lt-week-title">Monday to Friday</div>
-      <div class="lt-week-list">${lines.map((l, i) => `<div class="lt-week-row"><span class="lt-week-n" data-i="${i}" data-prefix="${l[0]}" data-target="${l[1]}">${l[0]}0</span><span>${escapeHtml(l[2])}</span></div>`).join('')}</div>
-      ${w.best && w.best.revenue > 0 ? `<p class="lt-week-best">⭐ Your best day was <b>${ltDayName(w.best.date)}</b>: ${ltMoney(w.best.revenue)}</p>` : (w.best ? `<p class="lt-week-best">⭐ Your best day was <b>${ltDayName(w.best.date)}</b></p>` : '')}
-      <p>${model.level1 ? '🏆 Level 1 reached this week. We are proud of you!' : 'Thank you for giving us your week. Rest well, you earned it!'}</p>
-      <button class="lt-btn gold" type="button" id="ltWeekClose" style="margin-top:14px;">Thank you ✨</button></div>`;
-    document.body.appendChild(ov);
-    requestAnimationFrame(() => ov.classList.add('on'));
-    setTimeout(() => {
-      ov.querySelectorAll('.lt-week-n').forEach(el => ltCountUp(el, Number(el.dataset.target), el.dataset.prefix, ''));
-      const r = ov.querySelector('.lt-pop-card').getBoundingClientRect(); ltBurst(r.left + r.width / 2, r.top + 60); ltBurst(r.left + r.width * .2, r.top + 120); ltBurst(r.left + r.width * .8, r.top + 120);
-    }, 500);
-    ov.querySelector('#ltWeekClose').addEventListener('click', () => { ov.classList.remove('on'); setTimeout(() => ov.remove(), 500); });
+    }, 4300);
+    setTimeout(() => { ov.remove(); if (chip) chip.classList.add('landed'); done(); }, 5300);
   }
 
   // ---------- drawing ----------
-  function ltRevealCards(root, model){
+  function ltRevealCards(root, model, base){
+    if (base === undefined) base = 250;
     ltTimers.forEach(clearTimeout); ltTimers = [];
     const cards = [...root.querySelectorAll('.lt-card')];
     const fill = root.querySelector('#ltFill'), val = root.querySelector('#ltProgressVal');
@@ -276,14 +263,16 @@
       card.classList.add('reveal');
       ltCountUp(card.querySelector('.lt-num'), Number(card.dataset.n), '', card.dataset.suffix || '');
       const r = card.getBoundingClientRect(); ltBurst(r.left + r.width / 2, Math.max(70, r.top + r.height / 2));
-    }, 250 + i * 360)));
-    if (fill) ltTimers.push(setTimeout(() => { fill.style.width = model.progress + '%'; if (val) val.textContent = model.progress + '%'; }, 250 + cards.length * 360 + 200));
+    }, base + i * 360)));
+    if (fill) ltTimers.push(setTimeout(() => { fill.style.width = model.progress + '%'; if (val) val.textContent = model.progress + '%'; }, base + cards.length * 360 + 200));
   }
 
   function ltRender(root, me, model, animate, mode){
     const first = (me.name || 'friend').trim().split(/\s+/)[0];
     const esc = escapeHtml;
-    const cardsHtml = model.cards.map(c => `
+    const wkMode = mode === 'weekly';
+    const v = wkMode ? model.weekView : model;
+    const cardsHtml = v.cards.map(c => `
       <article class="lt-card${c.golden ? ' golden' : ''}" data-n="${c.n}" data-suffix="${esc(c.suffix || '')}">
         <div class="lt-icon">${c.icon}</div><small>${esc(c.label)}</small><div class="lt-num">0</div>
         <span class="lt-text">${esc(c.text)}</span>${c.extra ? `<span class="lt-extra">${esc(c.extra)}</span>` : ''}
@@ -294,14 +283,14 @@
         ${model.level1 ? '<div class="lt-level">LV <span>1</span> • <span>Lab Town</span></div>' : '<div class="lt-brand">Lab Town</div>'}
         ${model.test ? '<div class="lt-brand" style="border-color:#f2ce72;color:#f2ce72;">TEST MODE</div>' : ''}
         <button class="lt-btn gold" type="button" id="ltReplay">↻ Replay</button></div>
-        ${model.revenue > 0 ? `<div class="lt-point" id="ltRevChip"><small>YESTERDAY YOU BROUGHT IN</small><strong>${ltMoney(model.revenue)}</strong></div>` : ''}
+        ${v.revenue > 0 ? `<div class="lt-point" id="ltRevChip"><small>${wkMode ? 'THIS WEEK YOU BROUGHT IN' : 'YESTERDAY YOU BROUGHT IN'}</small><strong>${ltMoney(v.revenue)}</strong></div>` : ''}
       </header>
       <main class="lt-dashboard">
-        <div class="lt-head"><div><div class="lt-kicker">LAB TOWN • YOUR DAY</div>
-          <h1 class="lt-headline">Yesterday, ${esc(first)}, you made a difference.</h1>
+        <div class="lt-head"><div><div class="lt-kicker">LAB TOWN • ${wkMode ? 'YOUR WEEK' : 'YOUR DAY'}</div>
+          <h1 class="lt-headline">${wkMode ? 'This week' : 'Yesterday'}, ${esc(first)}, you made a difference.</h1>
           <p class="lt-subtitle">Here is the good you did. Thank you for caring for our patients.</p></div>
-          <div><span class="lt-chip">YESTERDAY'S ACHIEVEMENTS</span></div></div>
-        ${model.cards.length
+          <div><span class="lt-chip">${wkMode ? 'THIS WEEK (MON–FRI) ACHIEVEMENTS' : 'YESTERDAY\'S ACHIEVEMENTS'}</span></div></div>
+        ${v.cards.length
           ? `<section class="lt-grid">${cardsHtml}</section>`
           : `<div class="lt-empty"><b>A fresh page ☀️</b>There is nothing to show for yesterday, and that is perfectly fine.<br>Today is a new chance to shine.</div>`}
         ${model.progress > 0 ? `<section class="lt-progress">
@@ -313,12 +302,13 @@
       </main></div>`;
 
     const play = (withPop) => {
-      ltRevealCards(root, model);
-      if (!withPop) return;
-      if (mode === 'weekly'){ const chip = root.querySelector('#ltRevChip'); if (chip) chip.classList.add('landed'); ltWeeklyPop(root, model, me.name); }
-      else ltRevenuePop(root, model, true);
+      if (!withPop){ ltRevealCards(root, model, 250); return; }
+      // revenue pop-up first; the cards pop out one by one only after it has settled into the top bar
+      if (v.revenue > 0){ ltTimers.forEach(clearTimeout); ltTimers = []; root.querySelectorAll('.lt-card').forEach(c => c.classList.remove('reveal')); ltRevenuePop(root, v, mode, () => ltRevealCards(root, model, 200)); }
+      else ltRevealCards(root, model, 250);
     };
     root.querySelector('#ltReplay').addEventListener('click', () => {
+      if (document.querySelector('.lt-pop-overlay')) return;       // pop-up still playing
       const chip = root.querySelector('#ltRevChip'); if (chip) chip.classList.remove('landed');
       play(true);
     });
@@ -356,9 +346,9 @@
       let seen = false, seenWeek = false;
       // preview (test) mode never touches the real "already shown today" flags
       if (!raw.test){ try { seen = localStorage.getItem(key) === '1'; seenWeek = localStorage.getItem(wkKey) === '1'; } catch (e) { seen = false; seenWeek = false; } }
-      const showWeekly = raw.weekly && model.weekly.has && !seenWeek;     // Saturday: one weekly pop-up instead of the daily one
-      ltRender(root, me, model, showWeekly || !seen, showWeekly ? 'weekly' : 'daily');
-      if (!raw.test){ try { localStorage.setItem(key, '1'); if (showWeekly) localStorage.setItem(wkKey, '1'); } catch (e) { /* private mode: replays each visit, harmless */ } }
+      const weeklyMode = raw.weekly && model.weekly.has;                  // Saturday: the whole page is the Monday-Friday report
+      ltRender(root, me, model, weeklyMode ? !seenWeek : !seen, weeklyMode ? 'weekly' : 'daily');
+      if (!raw.test){ try { localStorage.setItem(key, '1'); if (weeklyMode) localStorage.setItem(wkKey, '1'); } catch (e) { /* private mode: replays each visit, harmless */ } }
     } catch (e){
       console.error('Lab Town failed', e);
       root.innerHTML = '<div class="lt-loading">We could not load your day right now. Please refresh.</div>';
