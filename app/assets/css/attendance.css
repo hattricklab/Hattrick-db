@@ -53,6 +53,23 @@
   }
 }
 
+/* ---------- Resume screen: one large RESUME button, nothing else ---------- */
+.att-box-resume .att-eyebrow,
+.att-box-resume .att-title,
+.att-box-resume .att-text,
+.att-box-resume .att-btn-secondary{ display:none !important; }
+.att-box-resume .att-msg{ margin-top:10px; }
+.att-box-resume .att-btn-primary{
+  padding:30px 18px; font-size:28px; letter-spacing:.2em; border-radius:16px; margin-bottom:6px;
+}
+/* small loading spinner while the database update runs */
+.att-btn.att-loading{ position:relative; color:transparent; opacity:1 !important; cursor:progress; }
+.att-btn.att-loading::after{
+  content:""; position:absolute; left:50%; top:50%; width:22px; height:22px; margin:-11px 0 0 -11px;
+  border:3px solid rgba(255,255,255,.45); border-top-color:#fff; border-radius:50%; animation:attSpin .8s linear infinite;
+}
+@keyframes attSpin{ to{ transform:rotate(360deg); } }
+
 @media (prefers-reduced-motion: reduce) {
   .att-btn-primary {
     animation: none;
