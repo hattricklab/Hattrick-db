@@ -73,3 +73,18 @@
 .lt-week-row{display:flex;align-items:baseline;gap:12px;font-size:14px;color:#5b430e}
 .lt-week-n{min-width:96px;text-align:right;font-size:24px;font-weight:900;color:#7a4d0a;font-variant-numeric:tabular-nums}
 .lt-week-best{margin:6px 0 10px!important;font-size:14px}
+
+
+/* Big revenue pop-up (daily and Saturday) */
+.lt-rev-big{position:relative;overflow:hidden;min-width:min(560px,92vw);padding:56px 72px;border-width:3px;box-shadow:0 0 0 6px #f6cc6733,0 30px 90px #000b,0 0 130px #f6cc6766}
+.lt-rev-big>*:not(.lt-rays):not(.lt-spark){position:relative;z-index:1}
+.lt-rev-big small{font-size:14px;letter-spacing:2px}
+.lt-rev-big .lt-pop-num{font-size:clamp(64px,17vw,150px);margin:14px 0 10px;background:linear-gradient(180deg,#c98a10,#f6c542 48%,#8a5508);-webkit-background-clip:text;background-clip:text;color:transparent;filter:drop-shadow(0 3px 0 #fff8);animation:ltNumPulse 1.7s ease-in-out infinite}
+.lt-rev-big p{font-size:17px}
+@keyframes ltNumPulse{0%,100%{transform:scale(1)}50%{transform:scale(1.045)}}
+.lt-rays{position:absolute;left:50%;top:42%;width:1000px;height:1000px;margin:-500px 0 0 -500px;background:repeating-conic-gradient(from 0deg,#f6cc6744 0 9deg,transparent 9deg 18deg);-webkit-mask-image:radial-gradient(circle,#000 0,transparent 62%);mask-image:radial-gradient(circle,#000 0,transparent 62%);animation:ltSpin 16s linear infinite;pointer-events:none}
+@keyframes ltSpin{to{transform:rotate(360deg)}}
+.lt-spark{position:absolute;z-index:1;color:#e8a91c;font-size:26px;animation:ltTwinkle 1.6s ease-in-out infinite;pointer-events:none}
+.lt-spark.s1{left:9%;top:14%}.lt-spark.s2{right:10%;top:20%;animation-delay:.4s;font-size:20px}.lt-spark.s3{left:14%;bottom:16%;animation-delay:.8s;font-size:18px}.lt-spark.s4{right:12%;bottom:12%;animation-delay:1.1s}
+@keyframes ltTwinkle{0%,100%{opacity:.2;transform:scale(.6) rotate(0)}50%{opacity:1;transform:scale(1.25) rotate(25deg)}}
+@media(max-width:650px){.lt-rev-big{padding:40px 22px}}
