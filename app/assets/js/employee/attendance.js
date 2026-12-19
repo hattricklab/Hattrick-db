@@ -1,4 +1,3 @@
-
 // ---------- Attendance: Auto check-in, heartbeat, timers and dashboard ----------
 
 const ATT_STALE_MS = 14 * 3600 * 1000;
@@ -14,6 +13,14 @@ let attSession = null;
 let attGateMode = null;
 let attGateActions = { primary: null, secondary: null };
 let attNextReminderAt = 0;
+
+// Resume / session-start state
+const ATT_RESUME_KEY = 'attResumePending';   // sessionStorage: a refresh on the Resume screen shows Resume again
+let attOpts = {};              // { source: 'login' | 'restore' } of the current attendance run
+let attPendingRow = null;      // open row waiting for the user to press RESUME (not counted/heartbeated yet)
+let attAwaitingResume = false;
+let attSettleFn = null;        // resolves the promise returned by attInit
+let attRunId = 0;
 
 let attHeartbeatHandle = null;
 let attWatchHandle = null;
@@ -48,6 +55,7 @@ function attActorCol() {
 
 // ---------- Database operations ----------
 
+// All open rows of this person, newest first. Normally there is one; older extras are cleaned up by attRun.
 async function attFetchOpenSession() {
   const { data, error } = await sb
     .from('checkins')
@@ -55,12 +63,15 @@ async function attFetchOpenSession() {
     .eq(attActorCol(), attActor.id)
     .is('check_out', null)
     .order('check_in', { ascending: false })
-    .limit(1);
+    .limit(20);
 
   if (error) return { error };
 
+  const rows = data || [];
+
   return {
-    session: data && data.length ? data[0] : null
+    session: rows.length ? rows[0] : null,
+    extras: rows.slice(1)
   };
 }
 
@@ -82,6 +93,17 @@ async function attPunchIn() {
     .insert(row)
     .select(ATT_SESSION_COLS)
     .single();
+
+  if (error && error.code === '23505') {
+    // Another tab/device just created the open row (one open row per person is enforced by the database).
+    const again = await attFetchOpenSession();
+
+    if (again.session) {
+      attSession = again.session;
+      attAfterSessionChange();
+      return { ok: true, existing: true };
+    }
+  }
 
   if (error || !data) {
     console.error('Attendance check-in failed:', error);
@@ -144,13 +166,14 @@ function attLogoutAfterCheckout() {
 
 // ---------- Close previous attendance ----------
 
-async function attCloseStale() {
-  if (!attSession) return { ok: false };
+// Closes any open row as "forgot to check out": check_out = its last recorded last_seen.
+async function attCloseRow(row) {
+  if (!row) return { ok: false };
 
-  const ci = new Date(attSession.check_in).getTime();
+  const ci = new Date(row.check_in).getTime();
 
-  const ls = attSession.last_seen
-    ? new Date(attSession.last_seen).getTime()
+  const ls = row.last_seen
+    ? new Date(row.last_seen).getTime()
     : 0;
 
   const closeAt = new Date(ls > ci ? ls : ci);
@@ -167,22 +190,31 @@ async function attCloseStale() {
       forgot_checkout: true,
       idle_logout_at: null
     })
-    .eq('id', attSession.id);
+    .eq('id', row.id);
 
   if (error) {
     console.error('Could not close previous attendance:', error);
     return { ok: false, error };
   }
 
-  attSession = null;
-
   return { ok: true };
+}
+
+async function attCloseStale() {
+  if (!attSession) return { ok: false };
+
+  const r = await attCloseRow(attSession);
+
+  if (r.ok) attSession = null;
+
+  return r;
 }
 
 // ---------- Heartbeat: Supabase update every 5 minutes ----------
 
 async function attHeartbeat() {
-  if (!attSession) return;
+  // No heartbeat while the Resume screen is waiting: last_seen must keep the real last activity time.
+  if (!attSession || attAwaitingResume) return;
 
   try {
     const { error } = await sb
@@ -246,36 +278,12 @@ function attShowGate(mode, extra) {
 
   let cfg;
 
-  if (mode === 'checkin') {
+  if (mode === 'resume') {
     cfg = {
-      title: 'Check in to start',
-      text: `Hello ${name}. You must check in before you can use the app.`,
-      p: ['Check In', attGateCheckIn],
-      s: ['Log out', attGateLogout]
-    };
-
-  } else if (mode === 'stale') {
-    cfg = {
-      title: "You didn't check out last time",
-      text: 'Your previous attendance will be marked as forgot to check out and a fresh check-in will be created.',
-      p: ['Mark it & Check In', attGateStale],
-      s: ['Log out', attGateLogout]
-    };
-
-  } else if (mode === 'notice') {
-    cfg = {
-      title: 'Session timed out',
-      text: `You were logged out at ${attFmtTime(attSession.idle_logout_at)} because of inactivity. You are still checked in since ${attFmtTime(attSession.check_in)}.`,
-      p: ['Continue', attGateNotice],
-      s: ['Check out now', attGateCheckOut]
-    };
-
-  } else if (mode === 'reminder') {
-    cfg = {
-      title: 'Time to check out?',
-      text: `You have been checked in for ${attFmtDur(elapsed)}.`,
-      p: ['Check out now', attGateCheckOut],
-      s: ['Remind me in 30 min', attGateSnooze]
+      title: '',
+      text: '',
+      p: ['RESUME', attGateResume],
+      s: ['', null]
     };
 
   } else if (mode === 'bye') {
@@ -311,10 +319,19 @@ function attShowGate(mode, extra) {
   attGatePrimary.disabled = false;
   attGateSecondary.disabled = false;
 
-  const showButtons = mode !== 'bye';
+  const showButtons = mode !== 'bye' && mode !== 'resume';
 
-  attGatePrimary.style.display = showButtons ? '' : 'none';
+  attGatePrimary.style.display = mode === 'bye' ? 'none' : '';
   attGateSecondary.style.display = showButtons ? '' : 'none';
+
+  // Resume screen: one large RESUME button, nothing else.
+  const box = attGate.querySelector('.att-box');
+  if (box) box.classList.toggle('att-box-resume', mode === 'resume');
+  attGate.setAttribute('aria-label', mode === 'resume' ? 'Resume your session' : '');
+  if (mode === 'resume') {
+    attGatePrimary.setAttribute('aria-label', 'Resume');
+    attGateSecondary.style.display = 'none';
+  }
 
   attGate.style.display = 'flex';
 }
@@ -339,6 +356,8 @@ function attHideGate() {
   }
 }
 
+let attGateBusy = false;
+
 async function attRunGate(which) {
   const fn = attGateActions[which];
 
@@ -348,7 +367,10 @@ async function attRunGate(which) {
   const secondary = document.getElementById('attGateSecondary');
   const msg = document.getElementById('attGateMsg');
 
-  if (primary) primary.disabled = true;
+  if (attGateBusy) return;      // ignore repeated clicks while a database call is running
+  attGateBusy = true;
+
+  if (primary) { primary.disabled = true; primary.classList.add('att-loading'); }
   if (secondary) secondary.disabled = true;
   if (msg) msg.textContent = '';
 
@@ -361,9 +383,13 @@ async function attRunGate(which) {
     }
   }
 
+  attGateBusy = false;
+
+  if (primary) primary.classList.remove('att-loading');
+
   if (attGateMode) {
     if (primary) primary.disabled = false;
-    if (secondary) secondary.disabled = false;
+    if (secondary && attGateMode !== 'resume') secondary.disabled = false;
   }
 }
 
@@ -385,73 +411,48 @@ if (attGateSecondaryButton) {
 
 // ---------- Gate actions ----------
 
-async function attGateCheckIn() {
-  const r = await attPunchIn();
+// RESUME: continue the SAME open row. Only last_seen (and the idle-logout flag) change.
+async function attGateResume() {
+  const row = attPendingRow;
+  const msg = document.getElementById('attGateMsg');
 
-  if (!r.ok) {
-    const msg = document.getElementById('attGateMsg');
-    if (msg) msg.textContent = ATT_SAVE_FAIL;
-    return;
-  }
+  if (!row) return;
 
-  attHideGate();
-}
-
-async function attGateStale() {
-  const c = await attCloseStale();
-
-  if (!c.ok) {
-    const msg = document.getElementById('attGateMsg');
-    if (msg) msg.textContent = ATT_SAVE_FAIL;
-    return;
-  }
-
-  const r = await attPunchIn();
-
-  if (!r.ok) {
-    const msg = document.getElementById('attGateMsg');
-    if (msg) msg.textContent = ATT_SAVE_FAIL;
-    attAfterSessionChange();
-    return;
-  }
-
-  attHideGate();
-}
-
-async function attGateNotice() {
-  if (!attSession) return;
-
-  const { error } = await sb
+  const { data, error } = await sb
     .from('checkins')
-    .update({ idle_logout_at: null })
-    .eq('id', attSession.id);
+    .update({
+      last_seen: new Date().toISOString(),
+      idle_logout_at: null
+    })
+    .eq('id', row.id)
+    .is('check_out', null)
+    .select(ATT_SESSION_COLS)
+    .maybeSingle();
 
   if (error) {
-    const msg = document.getElementById('attGateMsg');
+    console.error('Resume failed:', error);
     if (msg) msg.textContent = ATT_SAVE_FAIL;
+    return;                       // stay on the Resume screen
+  }
+
+  if (!data) {
+    // The row was closed elsewhere in the meantime: decide again from the database.
+    await attRun(attActor, attOpts);
     return;
   }
 
-  attSession.idle_logout_at = null;
+  attPendingRow = null;
+  attAwaitingResume = false;
+  attClearResumePending();
+
+  attSession = data;
   attHideGate();
-}
-
-async function attGateCheckOut() {
-  const r = await attPunchOut();
-
-  if (!r.ok) {
-    const msg = document.getElementById('attGateMsg');
-    if (msg) msg.textContent = ATT_SAVE_FAIL;
-  }
-}
-
-async function attGateSnooze() {
-  attNextReminderAt = Date.now() + ATT_SNOOZE_MS;
-  attHideGate();
+  attAfterSessionChange();       // counter + heartbeat continue from the original check_in
+  attSettle(true);
 }
 
 async function attGateRetry() {
-  if (attActor) await attInit(attActor);
+  if (attActor) await attRun(attActor, attOpts);
 }
 
 async function attGateLogout() {
@@ -600,11 +601,67 @@ function attWatchTick() {
 
 // ---------- Main attendance initialization ----------
 
-async function attInit(actor) {
+function attReadResumePending() {
+  try { return sessionStorage.getItem(ATT_RESUME_KEY) === '1'; } catch (e) { return false; }
+}
+
+function attClearResumePending() {
+  try { sessionStorage.removeItem(ATT_RESUME_KEY); } catch (e) { /* ignore */ }
+}
+
+function attSettle(ok) {
+  const fn = attSettleFn;
+  attSettleFn = null;
+  if (fn) fn(ok);
+}
+
+// Returns a promise that resolves when attendance is settled and the portal may open:
+//   true  = attendance running (auto check-in, Resume pressed, or silent continue after refresh)
+//   false = the user is being logged out (stale session after a refresh)
+// opts.source: 'login' (just typed the password) or 'restore' (browser refresh restored the session).
+function attInit(actor, opts) {
+  return new Promise(resolve => {
+    if (attSettleFn) attSettleFn(false);
+    attSettleFn = resolve;
+    attRun(actor, opts || {});
+  });
+}
+
+// Updates last_seen of a row the user is already working in (refresh restore). Never blocks.
+async function attTouch(row) {
+  try {
+    const { data, error } = await sb
+      .from('checkins')
+      .update({ last_seen: new Date().toISOString(), idle_logout_at: null })
+      .eq('id', row.id)
+      .is('check_out', null)
+      .select(ATT_SESSION_COLS)
+      .maybeSingle();
+
+    if (error) return { row };               // keep working on the row we have
+    if (!data) return { closed: true };      // somebody closed it
+    return { row: data };
+  } catch (e) {
+    return { row };
+  }
+}
+
+async function attRun(actor, opts) {
+  const resumePending = attReadResumePending();
+
   attStop();
 
   attActor = actor;
+  attOpts = opts || {};
 
+  const runId = ++attRunId;
+  const superseded = () => runId !== attRunId || attActor !== actor;
+  const fail = () => attShowGate('error', ATT_SAVE_FAIL);
+
+  // A refresh while the Resume screen was showing is still "just logged in".
+  const fromLogin = attOpts.source === 'login' || resumePending;
+
+  // Boss: no attendance row, no counter, no heartbeat, no Resume.
   if (actor.kind === 'boss') {
     const wrap = document.getElementById('admClockWrap');
 
@@ -614,85 +671,114 @@ async function attInit(actor) {
 
     attLoadDashboard();
     attStartDashRefresh();
+    attSettle(true);
 
     return;
   }
 
   const res = await attFetchOpenSession();
 
+  if (superseded()) return;
+
   if (res.error) {
-    attShowGate('error', ATT_SAVE_FAIL);
+    fail();
     return;
   }
 
-  attSession = res.session;
+  // Never leave an older open row behind (only the newest one is the real session).
+  for (const extra of res.extras) {
+    const c = await attCloseRow(extra);
 
-  attAfterSessionChange();
+    if (superseded()) return;
 
-  // Employee and Admin both automatically check in.
-  if (!attSession) {
-    const result = await attPunchIn();
+    if (!c.ok) {
+      fail();
+      return;
+    }
+  }
 
-    if (!result.ok) {
-      attShowGate('error', ATT_SAVE_FAIL);
+  let row = res.session;
+
+  // No open row: automatic check-in. The portal opens only after the insert succeeded.
+  const punchInAndSettle = async () => {
+    const r = await attPunchIn();
+
+    if (superseded()) return;
+
+    if (!r.ok) {
+      fail();
+      return;
     }
 
+    attSettle(true);
+  };
+
+  if (!row) {
+    await punchInAndSettle();
     return;
   }
 
   // Gap is measured from last_seen, not check_in.
-  const lastSeen = new Date(
-    attSession.last_seen || attSession.check_in
-  ).getTime();
+  const lastSeen = new Date(row.last_seen || row.check_in).getTime();
 
   if (!Number.isFinite(lastSeen)) {
-    attShowGate('error', ATT_SAVE_FAIL);
+    fail();
     return;
   }
 
   const gap = Math.max(0, Date.now() - lastSeen);
 
-  // More than 4 hours: close old row and require fresh login.
-  if (gap > ATT_LIMIT_MS) {
-    const closed = await attCloseStale();
+  // Case A: 30 minutes or less.
+  if (gap <= ATT_SNOOZE_MS) {
+    if (fromLogin) {
+      // Resume screen. Nothing is counted or heartbeated until RESUME is pressed.
+      attPendingRow = row;
+      attAwaitingResume = true;
 
-    if (!closed.ok) {
-      attShowGate('error', ATT_SAVE_FAIL);
+      try { sessionStorage.setItem(ATT_RESUME_KEY, '1'); } catch (e) { /* ignore */ }
+
+      attShowGate('resume');
       return;
     }
 
+    // Browser refresh inside the portal: silently continue the same row.
+    const t = await attTouch(row);
+
+    if (superseded()) return;
+
+    if (t.closed) {
+      await punchInAndSettle();
+      return;
+    }
+
+    attSession = t.row;
     attAfterSessionChange();
+    attSettle(true);
+    return;
+  }
+
+  // Case B and C: close the previous row first (check_out = its last_seen, forgot_checkout = true).
+  const closed = await attCloseRow(row);
+
+  if (superseded()) return;
+
+  if (!closed.ok) {
+    fail();                     // never create a new row while the old one is still open
+    return;
+  }
+
+  attSession = null;
+  attAfterSessionChange();
+
+  // Case C after a refresh (more than 4 hours): the old session is not trusted, fresh credentials needed.
+  if (gap > ATT_LIMIT_MS && !fromLogin) {
+    attSettle(false);
     await doLogout();
-
     return;
   }
 
-  // More than 30 minutes and up to 4 hours:
-  // close old row and automatically create a new row.
-  if (gap > ATT_SNOOZE_MS) {
-    const closed = await attCloseStale();
-
-    if (!closed.ok) {
-      attShowGate('error', ATT_SAVE_FAIL);
-      return;
-    }
-
-    attAfterSessionChange();
-
-    const result = await attPunchIn();
-
-    if (!result.ok) {
-      attShowGate('error', ATT_SAVE_FAIL);
-      return;
-    }
-
-    return;
-  }
-
-  // 30 minutes or less: continue the existing row.
-  if (attSession.idle_logout_at) {
-    attShowGate('notice');
-  }
+  // Case B (and Case C right after typing the password): new row, portal opens directly.
+  await punchInAndSettle();
 }
 
 // ---------- Dashboard refresh ----------
@@ -728,6 +814,10 @@ function attStop() {
   attWatchHandle = null;
   attDashHandle = null;
   attClockHandle = null;
+
+  attPendingRow = null;
+  attAwaitingResume = false;
+  attClearResumePending();
 
   attHideGate();
 
