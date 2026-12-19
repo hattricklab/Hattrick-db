@@ -34,10 +34,8 @@
     document.getElementById('adminGreeting').textContent = appIsBoss ? 'Boss' : 'Admin';
     setTimeout(() => { if (appIsBoss && typeof catReviewCheck === 'function') catReviewCheck(); }, 2500); // boss: notice of new categories
     usernameInput.value = ''; passwordInput.value = '';
-    const wasUnclean = leaveGuardOn(username);
-    const reminderDone = fresh ? leaveReminder(wasUnclean, adminRow.name || adminRow.username, appIsBoss) : Promise.resolve(false);
+    leaveGuardOn(username);     // keeps the browser's "Leave site?" warning; the next-login reminder is removed
     staffToolsAttach();
-    await reminderDone;
     startIdleWatch();
     // Attendance is settled BEFORE the portal opens (auto check-in, Resume screen, or silent continue after a refresh).
     // Boss has no check-in rules; admins and employees do.
@@ -71,9 +69,7 @@
     currentEmployee = row;
     usernameInput.value = ''; passwordInput.value = '';
     document.getElementById('empGreeting').textContent = row.name || row.username;
-    const wasUnclean = leaveGuardOn(username);
-    const reminderDone = fresh ? leaveReminder(wasUnclean, row.name || row.username, false) : Promise.resolve(false);
-    await reminderDone;
+    leaveGuardOn(username);     // keeps the browser's "Leave site?" warning; the next-login reminder is removed
     startIdleWatch();
     // Attendance is settled BEFORE the portal opens (auto check-in, Resume screen, or silent continue after a refresh).
     showMsg(authMsg, 'Checking attendance...', 'ok');
