@@ -38,9 +38,13 @@
     }
   }
 
-  async function loadOpenSession(){
-    // Attendance module loads the open session and shows the forced check-in popup if needed.
-    await attInit({ kind: 'employee', id: currentEmployee.id, name: currentEmployee.name || currentEmployee.username });
+  async function loadOpenSession(source){
+    // Attendance module: automatic check-in, Resume screen, or silent continue after a refresh.
+    // Resolves true when the portal may open, false when the user is being logged out.
+    return attInit(
+      { kind: 'employee', id: currentEmployee.id, name: currentEmployee.name || currentEmployee.username },
+      { source: source || 'login' }
+    );
   }
 
   async function loadHistory(){
