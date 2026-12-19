@@ -291,7 +291,7 @@
           <p class="lt-subtitle">Here is the good you did. Thank you for caring for our patients.</p></div>
           <div><span class="lt-chip">${wkMode ? 'THIS WEEK (MON–FRI) ACHIEVEMENTS' : 'YESTERDAY\'S ACHIEVEMENTS'}</span></div></div>
         ${v.cards.length
-          ? `<section class="lt-grid">${cardsHtml}</section>`
+          ? `<section class="lt-grid n${v.cards.length}">${cardsHtml}</section>`
           : `<div class="lt-empty"><b>A fresh page ☀️</b>There is nothing to show for yesterday, and that is perfectly fine.<br>Today is a new chance to shine.</div>`}
         ${model.progress > 0 ? `<section class="lt-progress">
           <div class="lt-progress-meta"><span>THIS WEEK'S JOURNEY</span><span class="lt-progress-value" id="ltProgressVal">0%</span></div>
