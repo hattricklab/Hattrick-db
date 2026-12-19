@@ -15,7 +15,7 @@
   // ---------- sound (loaded when the page opens, i.e. BEFORE login, so it is ready on time) ----------
   // The two small mp3 files are fetched and decoded as soon as this script loads. The login click unlocks audio
   // (browsers only allow sound after a tap), so the pop-up sound can start exactly with the pop-up.
-  const LT_SOUND_FILES = { celebrate: 'assets/audio/lt-celebrate.mp3', card: 'assets/audio/lt-card.mp3' };
+  const LT_SOUND_FILES = { celebrate: 'assets/audio/lt-celebrate.mp3', card: 'assets/audio/lt-card.mp3', medal: 'assets/audio/lt-medal.mp3' };
   let ltCtx = null, ltBufs = {}, ltCur = null;
   const ltMuted = () => { try { return localStorage.getItem('labtown_sound') === 'off'; } catch (e) { return false; } };
   function ltSoundInit(){
@@ -68,10 +68,13 @@
     check: '<path d="M5 12.5l4.5 4.5L19 7.5"/>',
     sun: '<circle cx="12" cy="12" r="4.2"/><g class="lt-sun-rays"><path d="M12 2.5v2.6M12 18.9v2.6M2.5 12h2.6M18.9 12h2.6M5.3 5.3l1.8 1.8M16.9 16.9l1.8 1.8M5.3 18.7l1.8-1.8M16.9 7.1l1.8-1.8"/></g>',
     moon: '<path d="M20 14.5A8.5 8.5 0 1 1 9.5 4a7 7 0 0 0 10.5 10.5z"/><path class="lt-tw t1" d="M17 3.5v3M15.5 5h3"/><path class="lt-tw t2" d="M21 8.5v2M20 9.5h2"/>',
+    levelUp: '<path d="M6 11l6-6 6 6"/><path d="M6 18l6-6 6 6"/>',
+    close: '<path d="M6 6l12 12M18 6L6 18"/>',
     heart: '<path d="M12 20.5s-8-4.8-8-10.4A4.4 4.4 0 0 1 12 7.6a4.4 4.4 0 0 1 8 2.5c0 5.6-8 10.4-8 10.4z"/>'
   };
   const ltIcon = (name, cls) => '<svg class="lt-svg' + (cls ? ' ' + cls : '') + '" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" focusable="false">' +
     (LT_ICON[name] || '').replace(/<(path|circle|rect)\b/g, '<$1 pathLength="1"') + '</svg>';
+  const ltMedal = () => '<svg class="lt-medal-svg" viewBox="0 0 40 48" aria-hidden="true" focusable="false"><path class="rib a" d="M10 1h9l6 18h-9z"/><path class="rib b" d="M30 1h-9l-6 18h9z"/><circle class="disc" cx="20" cy="31" r="14"/><circle class="disc-in" cx="20" cy="31" r="10"/><path class="star" d="M20 24.5l1.9 4.3 4.6.4-3.5 3 1.1 4.5-4.1-2.4-4.1 2.4 1.1-4.5-3.5-3 4.6-.4z"/></svg>';
   const ltSparkle = (cls) => '<svg class="lt-spark ' + cls + '" viewBox="0 0 24 24" aria-hidden="true" focusable="false"><path fill="currentColor" d="M12 2l2.2 7.8L22 12l-7.8 2.2L12 22l-2.2-7.8L2 12l7.8-2.2z"/></svg>';
 
   // ---------- words ----------
@@ -163,20 +166,20 @@
     const W0 = ltAddDays(Y, -6), M0 = ltAddDays(Y, -29);
     const weekly = ltDow(T) === 6;                             // Saturday: the weekly report day
     const monday = ltAddDays(Y, -((ltDow(Y) + 6) % 7));        // Monday of the week that Y belongs to
-    const winStart = ltIstIso(W0), winEnd = ltIstIso(T);
+    const winStart = ltIstIso(W0), winEnd = ltIstIso(ltAddDays(T, 1));
     const days = {};
-    for (let d = W0; d <= Y; d = ltAddDays(d, 1)) days[d] = { revenue: 0, served: 0, newPatients: 0, returning: 0, packages: [], tally: 0, tallyOk: true, invItems: new Set() };
+    for (let d = W0; d <= T; d = ltAddDays(d, 1)) days[d] = { revenue: 0, served: 0, newPatients: 0, returning: 0, packages: [], tally: 0, tallyOk: true, invItems: new Set() };
     const problems = [];
     const take = (res, label) => { if (res.error){ problems.push(label + ': ' + res.error.message); console.warn('Lab Town', label, res.error.message); } return res.data || []; };
 
     const [invRes, custRes, pkgRes, closeRes, invUpdRes, invSnapRes, campRes] = await Promise.all([
-      ltPage(() => sb.from('ledger').select('customerId, invoiceNumber, invoiceDate, invoiceTotal, type, timestamp, created_by_type, created_by_id, created_by_name').gte('invoiceDate', W0).lte('invoiceDate', Y).order('invoiceDate')),
+      ltPage(() => sb.from('ledger').select('customerId, invoiceNumber, invoiceDate, invoiceTotal, type, timestamp, created_by_type, created_by_id, created_by_name').gte('invoiceDate', W0).lte('invoiceDate', T).order('invoiceDate')),
       ltPage(() => sb.from('customers').select('id, dateAdded, created_by_type, created_by_id').eq('created_by_id', me.id).gte('dateAdded', winStart).lt('dateAdded', winEnd).order('dateAdded')),
-      ltPage(() => sb.from('package_sales').select('package_name, sale_date, sold_by_type, sold_by_id').eq('sold_by_id', me.id).gte('sale_date', W0).lte('sale_date', Y).order('sale_date')),
-      ltPage(() => sb.from('account_closures').select('closureDate, employeeName, created_by_type, created_by_id, cashDifference, digitalDifference').gte('closureDate', W0).lte('closureDate', Y).order('closureDate')),
+      ltPage(() => sb.from('package_sales').select('package_name, sale_date, sold_by_type, sold_by_id').eq('sold_by_id', me.id).gte('sale_date', W0).lte('sale_date', T).order('sale_date')),
+      ltPage(() => sb.from('account_closures').select('closureDate, employeeName, created_by_type, created_by_id, cashDifference, digitalDifference').gte('closureDate', W0).lte('closureDate', T).order('closureDate')),
       ltPage(() => sb.from('inventory_updates').select('item_name, updated_at').eq('updated_by_id', me.id).gte('updated_at', winStart).lt('updated_at', winEnd).order('updated_at')),
       ltPage(() => sb.from('inventory').select('id, item_name, updated_at, updated_by_type, updated_by_id').order('id')),
-      ltPage(() => sb.from('health_camps').select('id, camp_date, location, reports_sent, staff, created_by_type, created_by_id').gte('camp_date', M0).lte('camp_date', Y).order('camp_date'))
+      ltPage(() => sb.from('health_camps').select('id, camp_date, location, reports_sent, staff, created_by_type, created_by_id').gte('camp_date', M0).lte('camp_date', T).order('camp_date'))
     ]);
     const invoices = take(invRes, 'invoices').filter(r => r.type !== 'AMOUNT_IN' && !String(r.invoiceNumber || '').startsWith('CASH-'));
 
@@ -263,7 +266,8 @@
 
     // progress: the last 7 days towards Level 1 (a gentle bar, nothing shown about what is left)
     const week = { newPatients: 0, tally: 0, returning: 0, packages: 0, invDays: 0 };
-    Object.values(raw.days).forEach(d => {
+    Object.keys(raw.days).filter(k => k <= raw.Y).forEach(k => {
+      const d = raw.days[k];
       week.newPatients += d.newPatients; week.tally += d.tally; week.returning += d.returning; week.packages += d.packages.length;
       if (d.invItems.size) week.invDays += 1;
     });
@@ -293,9 +297,67 @@
       cards: makeCards({ newPatients: wk.newPatients, tally: wk.tally, returning: wk.returning, packages: wkPkgNames, inv: wk.stockItems }, wkCamps, true) };
     // Sunday is leave, so on Monday "yesterday's" work is really Saturday's: say so
     const sat = ltDow(raw.T) === 1;
-    return { cards, revenue: y.revenue, served: y.served, weekView, progress, level1: parts.every(p => p >= 1), weekly: wk, test: !!raw.test, T: raw.T,
+    const medals = ltBuildMedals(raw);
+    return { cards, medals, revenue: y.revenue, served: y.served, weekView, progress, level1: parts.every(p => p >= 1), weekly: wk, test: !!raw.test, T: raw.T,
       lead: sat ? 'On Saturday' : 'Yesterday', chip: sat ? "SATURDAY'S ACHIEVEMENTS" : "YESTERDAY'S ACHIEVEMENTS",
       chipLabel: sat ? 'ON SATURDAY YOU BROUGHT IN' : 'YESTERDAY YOU BROUGHT IN', popLine: sat ? 'On Saturday you brought in' : 'Yesterday you brought in' };
+  }
+
+  // ---------- weekly medals (Monday to Saturday, today included) ----------
+  const LT_MEDALS = [
+    { id: 'newPatients', title: 'New patients', medal: 'Welcome Star', goal: 6, icon: 'newPatients', unit: 'patient' },
+    { id: 'tally', title: 'Daily tally', medal: 'Perfect Closer', goal: 6, icon: 'tally', unit: 'day' },
+    { id: 'returning', title: 'Returning patients', medal: 'Trusted Face', goal: 3, icon: 'returning', unit: 'patient' },
+    { id: 'packages', title: 'Packages', medal: 'Health Guide', goal: 3, icon: 'packages', unit: 'package' },
+    { id: 'camps', title: 'Health camps', medal: 'Community Hero', goal: 2, icon: 'camps', unit: 'camp', bonus: true },
+    { id: 'inventory', title: 'Inventory', medal: 'Stock Keeper', goal: 6, icon: 'inventory', unit: 'day' }
+  ];
+  const ltPlural = (n, w) => n + ' ' + w + (n === 1 ? '' : 's');
+  function ltMedalLine(m, n, left, weekOver){
+    if (n >= m.goal){
+      if (m.id === 'newPatients') return 'Great job! You welcomed ' + ltPlural(n, 'new patient') + '.';
+      if (m.id === 'tally') return 'Well done! You closed every day this week.';
+      if (m.id === 'returning') return 'Lovely! ' + ltPlural(n, 'patient') + ' came back to you.';
+      if (m.id === 'packages') return 'Excellent! You helped ' + ltPlural(n, 'patient') + ' with packages.';
+      if (m.id === 'camps') return 'Wonderful! You served the community in ' + ltPlural(n, 'camp') + '.';
+      return 'Perfect! You kept the stock updated all week.';
+    }
+    if (weekOver) return 'You reached ' + n + ' of ' + m.goal + ' this week. A new week starts on Monday.';
+    if (m.id === 'newPatients') return ltPlural(left, 'more patient') + ' to go. Greet them with a smile.';
+    if (m.id === 'tally') return ltPlural(left, 'more day') + ' to close your tally.';
+    if (m.id === 'returning') return ltPlural(left, 'more patient') + ' to come back. Be kind, and they will return.';
+    if (m.id === 'packages') return ltPlural(left, 'more package') + ' to go. Tell patients about a package that helps them.';
+    if (m.id === 'camps') return n ? 'Bonus: ' + ltPlural(left, 'more camp') + ' to earn this medal.' : 'Bonus: join a camp to earn this medal.';
+    return ltPlural(left, 'more day') + ' to update the stock.';
+  }
+  function ltBuildMedals(raw){
+    const T = raw.T, dow = ltDow(T);
+    const monday = dow === 0 ? ltAddDays(T, -6) : ltAddDays(T, -(dow - 1));
+    const dates = [0, 1, 2, 3, 4, 5].map(i => ltAddDays(monday, i));
+    const D = (date) => raw.days[date] || null;
+    const campsBy = {};
+    raw.camps.forEach(c => { const k = String(c.camp_date).slice(0, 10); campsBy[k] = (campsBy[k] || 0) + 1; });
+    const per = {
+      newPatients: dates.map(d => D(d) ? D(d).newPatients : 0),
+      tally: dates.map(d => D(d) ? D(d).tally : 0),
+      returning: dates.map(d => D(d) ? D(d).returning : 0),
+      packages: dates.map(d => D(d) ? D(d).packages.length : 0),
+      camps: dates.map(d => campsBy[d] || 0),
+      inventory: dates.map(d => D(d) && D(d).invItems.size ? 1 : 0)
+    };
+    const todayIdx = dates.indexOf(T);
+    const list = LT_MEDALS.map(m => {
+      const n = per[m.id].reduce((a, b) => a + b, 0);
+      const done = n >= m.goal;
+      const dots = dates.map((d, i) => ({ letter: 'MTWTFS'[i], state: per[m.id][i] > 0 ? 'done' : (d === T ? 'today' : 'idle') }));
+      let today = null;
+      if ((m.id === 'tally' || m.id === 'inventory') && todayIdx >= 0 && !done) today = { kind: m.id, done: per[m.id][todayIdx] > 0 };
+      return { id: m.id, title: m.title, medal: m.medal, goal: m.goal, icon: m.icon, bonus: !!m.bonus, n, done, dots, today,
+        line: ltMedalLine(m, n, Math.max(0, m.goal - n), dow === 0) };
+    });
+    const req = list.filter(m => !m.bonus);
+    const earned = req.filter(m => m.done).length;
+    return { list, monday, earned, required: req.length, ready: earned === req.length };
   }
 
   // ---------- celebration effects ----------
@@ -305,7 +367,7 @@
     return c;
   }
   function ltBurst(x, y){
-    const palette = ['#059669', '#d97706', '#f59e0b', '#10b981', '#ec4899', '#3b82f6'];
+    const palette = ['#df7a37', '#f3c76a', '#f6b678', '#6f9b6a', '#c1573f', '#fff3e2'];
     for (let i = 0; i < 4; i++) ltBalloons.push({ x: x + (Math.random() - .5) * 90, y: y + (Math.random() - .5) * 25, vx: (Math.random() - .5) * 1.4, vy: -(1.6 + Math.random() * 1.7), r: 11 + Math.random() * 6, color: palette[Math.floor(Math.random() * palette.length)], alpha: 1 });
     for (let i = 0; i < 24; i++){ const a = Math.random() * Math.PI * 2, s = 2 + Math.random() * 5.2; ltPapers.push({ x, y, vx: Math.cos(a) * s, vy: Math.sin(a) * s - 2.2, w: 6 + Math.random() * 6, h: 4 + Math.random() * 4, rot: Math.random() * Math.PI * 2, vRot: (Math.random() - .5) * .25, color: palette[Math.floor(Math.random() * palette.length)], life: 1 }); }
     if (!ltRaf) ltRaf = requestAnimationFrame(ltFrame);
@@ -379,6 +441,7 @@
   }
 
   function ltRender(root, me, model, animate, mode){
+    const old = document.querySelector('.lt-sheet-wrap'); if (old){ old.remove(); document.body.style.overflow = ''; }
     const first = (me.name || 'friend').trim().split(/\s+/)[0];
     const esc = escapeHtml;
     const wkMode = mode === 'weekly';
@@ -398,12 +461,14 @@
     const line = ltPick(ltDow(model.T) === 6 ? LT_FOOTER_SAT : LT_FOOTER, me.type + me.id + model.T).map(s => s.replace(/\{n\}/g, first));
     const g = ltGreeting(first, model.T);
     const muted = ltMuted();
+    const M = model.medals, seenNow = ltSeenMedals(me, model), hasNew = M.list.some(m => m.done && !seenNow.includes(m.id));
     const emptyHtml = `<div class="lt-empty"><div class="lt-empty-art ${g.icon}" aria-hidden="true">${ltIcon(g.icon)}</div>
         <h2 class="lt-empty-title">${esc(g.title)}</h2><p class="lt-empty-sub">${esc(g.sub)}</p></div>`;
     root.innerHTML = `<div class="lt-root${animate ? ' lt-play' : ''}">
       <header class="lt-hud"><div class="lt-hudLeft">
         ${model.level1 ? `<div class="lt-level">${ltIcon('flask', 'lt-brand-ico')}LV <span>1</span><span class="lt-hide-sm"> • Lab Town</span></div>` : `<div class="lt-brand">${ltIcon('flask', 'lt-brand-ico')}<span class="lt-hide-sm">Lab Town</span></div>`}
         ${model.test ? '<div class="lt-brand" style="border-color:#f2ce72;color:#f2ce72;">TEST MODE</div>' : ''}
+        <button class="lt-levelup${M.ready ? ' ready' : ''}" type="button" id="ltLevelUp" aria-haspopup="dialog" aria-label="Level up. ${M.earned} of ${M.required} medals earned this week.">${ltIcon('levelUp')}<span class="lt-lu-text">Level up</span><span class="lt-lu-n">${M.earned}/${M.required}</span>${hasNew ? '<span class="lt-lu-dot"></span>' : ''}</button>
         <button class="lt-btn gold" type="button" id="ltReplay" aria-label="Replay">${ltIcon('replay')}<span class="lt-btn-text">Replay</span></button>
         <button class="lt-btn icon" type="button" id="ltSound" aria-pressed="${muted ? 'false' : 'true'}" aria-label="${muted ? 'Turn sound on' : 'Turn sound off'}">${ltIcon(muted ? 'soundOff' : 'soundOn')}</button></div>
         ${v.revenue > 0 ? `<div class="lt-point" id="ltRevChip"><small>${esc(wkMode ? v.chipLabel : model.chipLabel)}</small><strong>${ltMoney(v.revenue)}</strong></div>` : ''}
@@ -433,6 +498,8 @@
       const chip = root.querySelector('#ltRevChip'); if (chip) chip.classList.remove('landed');
       play(true);
     });
+    const luBtn = root.querySelector('#ltLevelUp');
+    luBtn.addEventListener('click', () => ltOpenMedals(me, model, luBtn));
     const sndBtn = root.querySelector('#ltSound');
     sndBtn.addEventListener('click', () => {
       const off = !ltMuted();
@@ -448,6 +515,99 @@
       const fill = root.querySelector('#ltFill'); if (fill){ fill.style.width = model.progress + '%'; root.querySelector('#ltProgressVal').textContent = model.progress + '%'; }
       const chip = root.querySelector('#ltRevChip'); if (chip) chip.classList.add('landed');
     }
+  }
+
+  // ---------- weekly medals sheet ----------
+  const ltSeenKey = (me, model) => 'labtown_medals_' + me.type + '_' + me.id + '_' + model.medals.monday;
+  function ltSeenMedals(me, model){ try { return JSON.parse(localStorage.getItem(ltSeenKey(me, model)) || '[]'); } catch (e) { return []; } }
+  function ltCloseMedals(quick){
+    const w = document.querySelector('.lt-sheet-wrap');
+    if (!w || w._closing) return;
+    w._closing = true;
+    document.removeEventListener('keydown', w._key);
+    document.body.style.overflow = w._prevOverflow || '';
+    const done = () => { w.remove(); if (!quick && w._opener) w._opener.focus(); };
+    if (quick){ done(); return; }
+    w.querySelector('.lt-sheet').classList.remove('on'); w.querySelector('.lt-sheet-bd').classList.remove('on');
+    setTimeout(done, 450);
+  }
+  // guide the person to the right page, nothing is entered from the dashboard itself
+  function ltGoTo(kind){
+    const root = ltRoot(), wrap = root && root.closest('.dash-wrap');
+    const btn = wrap && wrap.querySelector('.tab-btn[data-tab="' + (kind === 'tally' ? 'accounts' : 'inventory') + '"]');
+    if (!btn) return;
+    btn.click();
+    if (kind === 'tally'){
+      const sub = document.querySelector('#tab-accounts .subtab-btn[data-subtab="closing"]'); if (sub) sub.click();
+      setTimeout(() => { const f = document.getElementById('acctActualCash'); if (f){ f.scrollIntoView({ block: 'center' }); f.focus(); } }, 250);
+    }
+  }
+  function ltOpenMedals(me, model, opener){
+    if (document.querySelector('.lt-sheet-wrap')) return;
+    const esc = escapeHtml, M = model.medals, reduce = ltReduce();
+    const seen = ltSeenMedals(me, model);
+    const fresh = M.list.filter(m => m.done && !seen.includes(m.id)).map(m => m.id);
+    const dayNames = ['Monday', 'Tuesday', 'Wednesday', 'Thursday', 'Friday', 'Saturday'];
+    const okRow = (t) => `<div class="lt-mtoday ok">${ltIcon('check')}<span>${esc(t)}</span></div>`;
+    const guideRow = (t, b, k) => `<div class="lt-mtoday"><span>${esc(t)}</span><button type="button" class="lt-gobtn" data-go="${k}">${esc(b)}</button></div>`;
+    const cards = M.list.map(m => {
+      const isNew = fresh.includes(m.id) && !reduce, pct = Math.min(100, Math.round(m.n / m.goal * 100));
+      let today = '';
+      if (m.today && m.today.kind === 'tally') today = m.today.done ? okRow('Done for today. Well done!') : guideRow("Enter today's cash balance and bank balance to achieve this card.", 'Enter balance', 'tally');
+      if (m.today && m.today.kind === 'inventory') today = m.today.done ? okRow('Done for today. Great!') : guideRow("Update any 1 stock item today to achieve today's goal.", 'Update stock', 'inventory');
+      const dots = m.dots.map(d => `<span class="lt-dot ${d.state}">${d.letter}</span>`).join('');
+      const dotsLabel = m.dots.map((d, i) => dayNames[i] + (d.state === 'done' ? ' done' : '')).join(', ');
+      return `<article class="lt-mcard${m.done && !isNew ? ' done' : ''}" data-id="${m.id}">
+        <div class="lt-mtop">
+          <div class="lt-ring" data-pct="${pct}"><svg viewBox="0 0 72 72" aria-hidden="true"><circle class="rt" cx="36" cy="36" r="30"/><circle class="rf" cx="36" cy="36" r="30" pathLength="100"/></svg>
+            <span class="lt-ring-t" role="img" aria-label="${m.n} of ${m.goal}"><b>${m.n}</b><i>of ${m.goal}</i></span></div>
+          <div class="lt-minfo"><div class="lt-mtitle">${esc(m.title)}${m.bonus ? '<span class="lt-tag">Bonus</span>' : ''}</div>
+            <div class="lt-mmedal">${ltMedal()}<span>${esc(m.medal)}</span></div></div>
+        </div>
+        <p class="lt-mline">${esc(m.line)}</p>
+        <div class="lt-mdots" role="img" aria-label="${esc(dotsLabel)}">${dots}</div>${today}
+      </article>`;
+    }).join('');
+    const wrap = document.createElement('div');
+    wrap.className = 'lt-root lt-sheet-wrap';
+    wrap.innerHTML = `<div class="lt-sheet-bd"></div>
+      <section class="lt-sheet" role="dialog" aria-modal="true" aria-labelledby="ltSheetTitle">
+        <div class="lt-sheet-head"><div><h2 class="lt-sheet-title" id="ltSheetTitle">My weekly medals</h2><p class="lt-sheet-sub">This week, Monday to Saturday</p></div>
+          <button class="lt-sheet-x" type="button" aria-label="Close">${ltIcon('close')}</button></div>
+        <div class="lt-sheet-sum"><b>${M.earned} of ${M.required} medals</b><div class="lt-sum-track"><div class="lt-sum-fill" data-pct="${Math.round(M.earned / M.required * 100)}"></div></div></div>
+        <div class="lt-mgrid">${cards}</div>
+        <p class="lt-sheet-foot">${M.ready ? '<b>All ' + M.required + ' medals earned this week.</b> Level 2 is coming soon.' : 'Earn all ' + M.required + ' medals to be ready for the next level. The camp medal is a bonus.'}</p>
+      </section>`;
+    wrap._opener = opener; wrap._prevOverflow = document.body.style.overflow;
+    document.body.appendChild(wrap);
+    document.body.style.overflow = 'hidden';
+    const sheet = wrap.querySelector('.lt-sheet'), xBtn = wrap.querySelector('.lt-sheet-x');
+    requestAnimationFrame(() => { wrap.querySelector('.lt-sheet-bd').classList.add('on'); sheet.classList.add('on'); });
+    xBtn.focus({ preventScroll: true });
+    setTimeout(() => {                                    // rings and the summary bar fill after the sheet is up
+      wrap.querySelectorAll('.lt-ring').forEach(r => { const pct = Number(r.dataset.pct); if (pct > 0){ r.classList.add('go'); r.style.setProperty('--fill', pct); } });
+      const f = wrap.querySelector('.lt-sum-fill'); f.style.width = f.dataset.pct + '%';
+    }, reduce ? 0 : 450);
+    // medals earned since the last visit pop one by one
+    if (!reduce) fresh.forEach((id, i) => setTimeout(() => {
+      const card = wrap.querySelector('[data-id="' + id + '"]'); if (!card) return;
+      card.classList.add('done', 'pop'); ltPlay('medal', .9);
+      const r = card.querySelector('.lt-medal-svg').getBoundingClientRect(); ltBurst(r.left + r.width / 2, r.top + r.height / 2);
+    }, 1100 + i * 850));
+    if (!model.test){ try { localStorage.setItem(ltSeenKey(me, model), JSON.stringify([...new Set(seen.concat(fresh))])); } catch (e) { /* private mode: the pop-up may repeat, harmless */ } }
+    if (opener){ const dot = opener.querySelector('.lt-lu-dot'); if (dot) dot.remove(); }
+    wrap._key = (e) => {
+      if (e.key === 'Escape'){ ltCloseMedals(); return; }
+      if (e.key !== 'Tab') return;
+      const f = [...sheet.querySelectorAll('button')]; if (!f.length) return;
+      const first = f[0], last = f[f.length - 1];
+      if (e.shiftKey && document.activeElement === first){ e.preventDefault(); last.focus(); }
+      else if (!e.shiftKey && document.activeElement === last){ e.preventDefault(); first.focus(); }
+    };
+    document.addEventListener('keydown', wrap._key);
+    xBtn.addEventListener('click', () => ltCloseMedals());
+    wrap.querySelector('.lt-sheet-bd').addEventListener('click', () => ltCloseMedals());
+    wrap.addEventListener('click', (e) => { const g = e.target.closest('[data-go]'); if (g){ ltCloseMedals(true); ltGoTo(g.dataset.go); } });
   }
 
   function ltRoot(){ return document.getElementById(currentAdmin ? 'labTownRootAdmin' : 'labTownRootEmp'); }
