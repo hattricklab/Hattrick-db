@@ -37,11 +37,18 @@
     const wasUnclean = leaveGuardOn(username);
     const reminderDone = fresh ? leaveReminder(wasUnclean, adminRow.name || adminRow.username, appIsBoss) : Promise.resolve(false);
     staffToolsAttach();
-    showScreen('admin');
     await reminderDone;
     startIdleWatch();
+    // Attendance is settled BEFORE the portal opens (auto check-in, Resume screen, or silent continue after a refresh).
     // Boss has no check-in rules; admins and employees do.
-    attInit({ kind: appIsBoss ? 'boss' : 'admin', id: adminRow.id, name: adminRow.name || adminRow.username });
+    showMsg(authMsg, 'Checking attendance...', 'ok');
+    const attOk = await attInit(
+      { kind: appIsBoss ? 'boss' : 'admin', id: adminRow.id, name: adminRow.name || adminRow.username },
+      { source: fresh ? 'login' : 'restore' }
+    );
+    clearMsg(authMsg);
+    if (!attOk) return;   // stale session after a refresh: the page is being logged out
+    showScreen('admin');
     pwCheckPending();
     taskAdminInit();
     await Promise.allSettled([
@@ -66,10 +73,15 @@
     document.getElementById('empGreeting').textContent = row.name || row.username;
     const wasUnclean = leaveGuardOn(username);
     const reminderDone = fresh ? leaveReminder(wasUnclean, row.name || row.username, false) : Promise.resolve(false);
-    showScreen('employee');
     await reminderDone;
     startIdleWatch();
-    await loadOpenSession();
+    // Attendance is settled BEFORE the portal opens (auto check-in, Resume screen, or silent continue after a refresh).
+    showMsg(authMsg, 'Checking attendance...', 'ok');
+    const attOk = await loadOpenSession(fresh ? 'login' : 'restore');
+    clearMsg(authMsg);
+    if (!attOk) return;   // stale session after a refresh: the page is being logged out
+    showScreen('employee');
+    startTicking();
     pwCheckPending();
     taskInitEmployee();
     await Promise.allSettled([
@@ -80,7 +92,6 @@
       invLoadInitialData(),
       acctRefreshEmployeeAccounts()
     ]);
-    startTicking();
   }
 
   authSubmit.addEventListener('click', async () => {
